@@ -17,6 +17,11 @@ migrations) and are not repeated here. Feature rules live with their feature in 
   preventive repair that looks the same says so with a concrete example. Phone instructions name the exact taps,
   the expected result and the evidence needed. End every final answer with one to three simple numbered next steps;
   if none is needed, say so and name the next work.
+- **Only the WHOOP 5.0 (30 Nov 2026).** No extra devices or paid services for measuring NOOP's accuracy. Truth
+  comes from:
+  - known-truth tests with the strap and NOOP: paced breathing, the check-in, the iPhone pedometer, the strap's own
+    console events;
+  - public datasets ([Backlog](BACKLOG.md) → Measurement precision).
 - **Files only when he offers them** (27 Nov). Do not ask for a developer file, backup or strap log until he offers
   one. When he reports something from the phone, that is fixed first (Engineering rule 12).
 - **From 27 Nov 2026 he wears the strap for about two weeks without prompting**, after a fresh start with NOOP
@@ -57,8 +62,23 @@ migrations) and are not repeated here. Feature rules live with their feature in 
   method measured against data whose truth moves (PSG: `Tools/SleepPSG`); a limit the wrist cannot overcome (quiet
   wakefulness reads as sleep) is said plainly; where only the wearer can know, NOOP asks (the check-in's
   correction, the nap question). Brief wakes stay inside the night; the final awakening is the night's end.
-- **Steps: the iPhone is not always carried (27 Nov).** The phone may calibrate the strap's count but is never the
-  source of daily steps; days without the phone change nothing.
+- **No exact minutes from the wearer (5 Dec 2026; Utku asked the agent to decide).** Nobody can perceive the minute
+  of falling asleep, and he does not look at a clock in the last and first minutes of the night, so NOOP never asks
+  for one. The strap measures the minutes; the wearer answers only what a person knows. The check-in asks whether
+  NOOP's times look about right (within about half an hour); only when they do not, it asks about when he went to bed
+  (put the phone away) and got up, in quarter hours with "Not sure", and NOOP re-scores the night inside that window,
+  never storing a guess as an exact sleep time (the diary sets the rest interval and the device scores sleep inside
+  it: Smith et al., AASM actigraphy guideline, J Clin Sleep Med 2018; diaries ask for estimates: Carney et al.,
+  Consensus Sleep Diary, SLEEP 2012; people misjudge how long they took to fall asleep, most of all those who sleep
+  poorly: Harvey and Tang, Psychol Bull 2012). Naps: yes / no / not sure about a rounded time, no minutes, at most
+  one question a day, with thresholds tuned on his answers. Asking nothing is not the answer: the wrist reads quiet
+  wakefulness as sleep (Marino et al., SLEEP 2013), so only the wearer can catch a missed second sleep or a quiet
+  hour read as a nap.
+- **Steps: the iPhone is not always carried (27 Nov; confirmed 5 Dec).** The phone may calibrate the strap's count
+  but is never the source of daily steps; days without the phone change nothing. On 5 Dec he listed his real cases
+  (phone without the strap, strap without the phone, hands in pockets in the cold, arm swing) and chose strap-only:
+  long walks with only the phone are rare, and one source keeps one history that cannot drift between two measuring
+  methods or count a walk twice. The strap's weak cases are worked on inside the calibration (`features/steps.md`).
 - **High heart rate warning (12 Nov):** a switch, default off; the wearer sets a heart rate and a duration; while
   the average over that time is above the limit the strap buzzes twice every 5 s (`features/high-hr-warning.md`).
 - **Background re-scores at most every 30 minutes (28 Sep).** Opening the app runs one at once.

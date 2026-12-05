@@ -87,6 +87,13 @@ the ref it is given and recreates the one release the owner installs from,
    AltStore; keeps everything) or **wipe and reinstall** (only for an edited shipped migration or a stored value
    changing meaning; a new migration never needs it). The 27 Nov 13.0.0 install was a deliberate fresh start.
 
+**The phone's signing lasts 7 days** (AltStore with a free Apple ID). AltStore → My Apps → Refresh All renews it,
+with AltServer running on the Mac (same Wi-Fi, or a cable); installing a build through AltStore renews NOOP's own.
+If it has run out (tapping says the app is "not available"), reinstall AltStore first (AltServer → Install AltStore…
+→ the phone, with the same Apple ID), then Refresh All. Nothing is lost while the apps stay installed, and the
+strap's history fills the gap. Never delete NOOP or AltStore to fix it, and never use another Apple ID (that installs
+a second, empty NOOP beside the first).
+
 If the workflow cannot start (GitHub disabled Actions once, 12 Nov), the iPhone file can be made locally: after
 `verify.sh`, build Release as above, copy the `.app`, remove its `Watch` folder, run
 `Tools/prepare-ios-sideload-app.sh` on it, zip it as `Payload/NOOP.app` into `NOOP-ios-unsigned-v<version>.ipa`,

@@ -67,10 +67,34 @@ done in the session after his two weeks of wear, with verification. **This page 
    many look like partial carries, walking vs running windows, and the strap's daily steps against the phone's on
    days he carried it. Decide only from that whether the 500-step threshold (≈ 5 min of walking in a window)
    should rise to ≈ 1,000 (fewer partial-carry windows, but fewer windows) or whether running needs its own divisor.
-   Without such evidence the method stays as it is.
+   Without such evidence the method stays as it is. Run the pocket-walk test below with it.
 
 Not to do: read the Health app for calibration (mixed sources, possible feedback loop); use minute windows (edge
-effects); let the phone ever supply daily steps (Utku, 27 Nov: the phone is not always carried).
+effects); let the phone ever supply daily steps (Utku, 27 Nov: the phone is not always carried; confirmed 5 Dec).
+
+## The owner's cases (5 Dec) and the decision
+
+Utku, 5 Dec 2026: sometimes he wears the strap without the phone, sometimes he carries the phone without the strap
+(one is left behind and the two disconnect), sometimes he walks with his hands in his pockets in the cold, sometimes
+he swings his arms; the count must be as precise, correct and logical as possible. **Daily steps stay strap-only**
+(he chose it and the agent agrees; Rules → Settled decisions): long walks with only the phone are rare; adding the
+phone's count would need a wear test for every window, could count a walk twice or lose its edges, and would build
+one history out of two measuring methods with different errors (Case et al. 2015, above).
+
+| Case | 13.0.0 | Work |
+|---|---|---|
+| Strap, no phone | counted from the strap | none |
+| Phone, no strap | not counted (Apple Health keeps the phone's own count) | none, by decision |
+| One left behind, the two disconnected | the strap keeps about 14 days and re-offloads; the phone's motion chip keeps 7 days | item 2 keeps unsynced windows out of the calibration |
+| Strap on, hands in pockets | the wrist under-counts that walk | the pocket-walk test |
+| Arm swing that varies | one divisor fits the usual mix | the pocket-walk test |
+
+**The pocket-walk test (with item 4):** when two walking styles are common (arms swinging, hands in pockets), the
+windows' ticks per step can form two clusters. The median then fits the larger cluster and biases the daily totals,
+and the spread check (IQR ≤ half the median) may refuse every run, so the old divisor stays. On the days he carried
+the phone, compare the strap's daily steps under (a) the median and (b) a trimmed ratio of sums (drop the outer
+quarter of windows on each side, then total ticks ÷ total phone steps) against the phone's own count. Change the
+rule only if (b) is closer (Engineering rule 2); otherwise it stays.
 
 ## What to tell the owner now (13.0.0 behaviour)
 

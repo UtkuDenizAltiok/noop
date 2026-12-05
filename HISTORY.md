@@ -1,5 +1,36 @@
 # History
 
+- **5 Dec — The signing ran out on day 7, nothing was lost; the owner's cases and two decisions:**
+  - **What happened:** the free AltStore signing ran out on the evening of 4 Dec ("not available" on tapping). NOOP
+    was still started in the background on 5 Dec (cause not identified) and re-offloaded the strap's whole history in
+    one burst, heart rate complete through the gap. The owner reinstalled AltStore from AltServer with the same
+    Apple ID and tapped Refresh All; NOOP kept running and kept its data. A verified copy of the database taken before
+    the renewal (`xcrun devicectl device copy from`, app data container, read-only) is in the private folder.
+  - **Found:** a re-score in the middle of that burst showed the first block of a fragmented night as the whole night
+    until the history finished (State → open work item 1).
+  - **Decided:** daily steps stay strap-only; sleep and nap questions ask for no exact minutes (Rules, 5 Dec). Pages
+    updated: Rules, State, Steps (the owner's cases, the pocket-walk test), Workflow (the 7-day signing), Sessions
+    (the after-two-weeks prompt), Backlog.
+  - **Uploaded with it:** the 30 Nov night-lab pages and `tools/night-lab`, which that session had left unsaved
+    (privacy check passed).
+- **30 Nov — The night lab (Utku: "improve the readings, the mathematics, the metrics … better than WHOOP"):**
+  - **REA route:** analysing the WHOOP Android app with REA was not done (Backlog → Measurement precision).
+  - **The lab:** `tools/night-lab` computes the shipped nightly HRV, resting HR and breathing beside candidate
+    methods.
+    - It calls the app's own functions; its mirror checks are identical to the app's (2000/2000 windows and
+      1240/1240 breathing calls).
+    - It reads a developer file's database, including a chest strap's beats as the reference.
+    - It reads the real schema; checked on the simulator file.
+  - **Found:** the breathing rate sits on a 0.25 s ladder; the finer timing was better in the demo.
+  - **No extra devices (Utku, same day):** the lab gained the paced-breathing check (NOOP's Breathe tab as the
+    known truth) and the per-night share of gap-free windows.
+  - **Found, second:** one gap in the beats makes the shipped breathing estimator drop the whole 5-minute window.
+    A gap-tolerant candidate is in the lab; both breathing changes together were better in the demo.
+  - **WHOOP's app with REA:** asked again with Utku's permission; still not done.
+  - **Published work instead:** WHOOP's research definitions and the independent accuracy studies were read
+    (Backlog → Measurement precision). The published resting HR and HRV definition went into the lab as
+    `last5SWS`.
+  - **Recorded:** no app change yet; the candidates are in the Backlog.
 - **27 Nov — NOOP 13.0.0, its own project, and a clean project for any agent (chat 11, end):** at Utku's request
   NOOP became independent of the original repository: version 13.0.0 on both platforms (What's New from
   `docs/releases/v13.0.0.md`, the CHANGELOG's 13.0.0 section), `main` fast-forwarded to the product (`d0b8954e`,

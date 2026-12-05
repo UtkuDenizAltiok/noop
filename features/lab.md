@@ -69,6 +69,8 @@ That keeps NOOP inside its offline rule (`AGENTS.md`: no server, no telemetry).
 3. Truth: check-ins against Charge, Rest and Stress (Spearman, n); "Wrong" sleep mornings and corrected onsets.
 4. Findings: S12 (Stress band shares), S14 (how often Trends says up or down on real months), F23 (engine
    balance against Simple adherence), anything new.
+   Then run the [night lab](../tools/night-lab/README.md) on the file's database: shipped HRV, resting heart
+   rate and breathing beside the candidate methods, against a chest-strap night when one is in the file.
 5. Write aggregates only into the record below and the relevant feature page; fix first what his file shows.
 
 ## Ideas for later (each its own change)

@@ -16,7 +16,9 @@ Done in chat 11 (details in [Simple mode → Chat 11](features/simple-mode.md)):
 awakening (`applyWakeRescoring`), S11's regularity half (the Sleep Regularity Index), REM measured (no change).
 
 1. **Ship** the naps and chat 11's changes in the final build; tune the nap thresholds (Android's defaults: 20 to
-   90 min, 0.08 g, resting + 8 bpm) only when real nap answers exist.
+   90 min, 0.08 g, resting + 8 bpm) only when real nap answers exist. On 5 Dec the owner reported too many nap
+   questions, most of them wrong, and that nobody can give exact minutes: State → open work item 1 and Rules
+   (5 Dec) decide the new form.
 2. **With his file:** REM share (27.5 % of sleep on sleep-accel against 23.5 %; the owner's own nights read higher, private),
    S12's share of High mornings (then test standardising the combined deviation by its own spread), the strap's
    band sleep state on a 5.0 as a third witness for naps and onset, the step divisor's windows, check-in answers
@@ -26,6 +28,86 @@ awakening (`applyWakeRescoring`), S11's regularity half (the Sleep Regularity In
    norm (Quer 2020) is not the same measurement.
 4. **Vitality's regularity input** still uses 1 - CV of sleep durations; switch it to the stored Sleep Regularity
    Index only with its own evidence (its reference 0.75 was set on the proxy's scale).
+
+## Measurement precision — the night lab (30 Nov)
+
+Utku asked for NOOP's readings and calculations to be as precise and scientific as possible, possibly beyond
+WHOOP's. The [night lab](tools/night-lab/README.md) computes the shipped nightly numbers beside candidate methods
+from the same beats; it is the evidence step before any change (Rules 2 and 3).
+
+There is no route to WHOOP's own numbers. Analysing the latest WHOOP Android app with REA was asked for on 30 Nov
+and not done:
+
+- the scores are computed on WHOOP's servers, so the app does not hold them;
+- WHOOP's terms very likely forbid taking the app apart;
+- the clean-room rule applies.
+
+Truth instead comes from known-truth tests with the strap and NOOP alone, and from public PSG datasets.
+
+The known-truth tests:
+- paced breathing in NOOP's Breathe tab;
+- the morning check-in for sleep times;
+- the iPhone pedometer for steps;
+- the strap's own SpO₂ console events for the byte-82 candidate.
+
+The datasets:
+- sleep-accel, on disk;
+- MMASH, open, 23 MB: chest-strap beats and actigraphy sleep, 22 healthy men;
+- DREAMT, free, but a PhysioNet account and the data use agreement are needed: wrist PPG beats beside ECG,
+  breathing belts, SpO₂ and PSG stages, 100 sleep-clinic patients.
+
+No extra devices (owner's decision, 30 Nov): item 4 below stays an option, not a plan.
+
+**What WHOOP and independent studies have published** (facts, used as candidates and targets with attribution;
+read 30 Nov). The lab now carries the published definitions as `last5SWS`.
+
+- **Definitions** (Miller, Capodilupo et al., PLOS ONE 2020, [PMC7728254](https://pmc.ncbi.nlm.nih.gov/articles/PMC7728254)):
+  - resting HR: the mean over the final 5 minutes of the night's last slow-wave sleep episode;
+  - HRV: RMSSD over the same window;
+  - breathing rate: the median over the main sleep, from PPG.
+  - These are the research definitions of 2020. WHOOP's current HRV is a weighted average favouring slow-wave and
+    later sleep (WHOOP's data-science lead, community forum, Aug 2025).
+- **Heart rate and HRV against ECG** (Bellenger et al., Sensors 2021, [PMC8160717](https://pmc.ncbi.nlm.nih.gov/articles/PMC8160717);
+  WHOOP 2.0, 6 healthy adults, 15 nights; final 5 min of the final slow-wave episode):
+  - HR: bias ≤ 0.39 %.
+  - RMSSD during WHOOP-staged slow-wave sleep: bias 8.54 ± 6.65 %, limits of agreement 25.75 %.
+  - The strap's intervals needed an artefact filter first; a strong Kubios filter agreed best. This supports
+    item 5 (beat cleaning).
+- **Sleep against PSG** (Schyvens et al., Sleep Advances 2025, [zpaf021](https://academic.oup.com/sleepadvances/article/6/2/zpaf021/8090472);
+  62 adults, suspected apnoea and healthy; WHOOP 4.0 n = 40):
+  - total sleep time +24.46 min and WASO −19.15 min (verbatim);
+  - epoch kappa about 0.37, sensitivity 93.6 %, specificity 40.1 % (from a summary of the results; check the tables
+    before quoting);
+  - all six devices spanned kappa 0.21–0.53, the best being Apple Watch Series 8 at 0.53.
+  - NOOP's 0.37–0.44 on sleep-accel is a different, healthy cohort: the same range, not a proof of equality.
+- **WHOOP's own claims (company pages, not peer review):**
+  - sleeping HR within about 1 bpm of ECG;
+  - sleeping respiratory rate within about 1 breath per minute of a reference;
+  - SpO₂ measured overnight with red and infrared light, typical 95–100 %;
+  - skin temperature against a baseline from the previous 90 nights.
+
+1. **Breathing (found in the code):**
+   - *The ladder:* `respRateFromRR` times breath peaks to 0.25 s, so the nightly rate can only take a few values
+     (12.6, 13.3, 14.1 …).
+   - *The gaps:* it also drops every 5-minute window holding a gap in the beats.
+   - *Candidates:* sub-sample peak timing (`+fine`) and gap-tolerant windows (`+gaps`); both together beat the
+     shipped estimator in the demo.
+   - *Before shipping (both platforms):* confirm with the paced-breathing check on the wearer's own strap (NOOP's
+     Breathe tab, Presence Mid, 12.5 per minute; [night lab](tools/night-lab/README.md)). It needs no device
+     beyond the WHOOP 5.0.
+2. **HRV includes awake windows:** test the `sleep`, `sleep30` and `combined` variants on the developer file and
+   on chest-strap nights.
+3. **Resting heart rate definition:** the floor reads below an asleep or deep-sleep mean. Choose the definition
+   with real nights and say in the app what it is.
+4. **Reference nights:**
+   - A chest strap (Polar H10) over standard Bluetooth heart rate while the WHOOP stores the night. The lab finds
+     it in the backup by itself.
+   - An overnight recording pulse oximeter that exports its readings, for the SpO₂ candidate at R18 byte 82.
+     `Tools/linux-capture/validate_spo2_candidate.py` already reads the app's `v18AuxSample`, but it compares
+     with WHOOP's export CSV only. It needs an oximeter-file input: a small addition, made once the device's
+     file format is known.
+5. **Beat cleaning:** the Malik 20 % rule stands in for Lipponen–Tarvainen 2019 (`HRVAnalyzer.swift`'s own note).
+   Compare the two only on chest-strap nights; synthetic artefacts cannot rank them.
 
 ## Priority — 9 Oct 2026
 
