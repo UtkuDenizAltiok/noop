@@ -124,8 +124,8 @@ struct CheckInSheet: View {
                 choice(text: String(localized: "Not sure"), chosen: timing == .unsure) { timing = .unsure }
             }
             if timing == .wrong {
-                estimate("About when did you go to bed?", selection: $bedtime)
-                estimate("About when did you get up?", selection: $getUp)
+                diaryTimePicker("About when did you go to bed?", selection: $bedtime)
+                diaryTimePicker("About when did you get up?", selection: $getUp)
                 Text("These estimates help check NOOP. To change the sleep record, use the Sleep tab.")
                     .font(StrandFont.footnote).foregroundStyle(StrandPalette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -135,7 +135,7 @@ struct CheckInSheet: View {
         .background(NoopPanelSurface(cornerRadius: NoopMetrics.cardRadius))
     }
 
-    private func estimate(_ title: LocalizedStringKey, selection: Binding<Int?>) -> some View {
+    private func diaryTimePicker(_ title: LocalizedStringKey, selection: Binding<Int?>) -> some View {
         VStack(alignment: .leading, spacing: NoopMetrics.space1) {
             Text(title).font(StrandFont.subhead)
             Picker(title, selection: selection) {
