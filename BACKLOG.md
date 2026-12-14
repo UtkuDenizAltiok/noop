@@ -30,14 +30,8 @@ No data from Utku until he offers it (Rules, 27 Nov): each item is decided from 
 Done in chat 11 (details in [Simple mode → Chat 11](features/simple-mode.md)): wake inside the night and the final
 awakening (`applyWakeRescoring`), S11's regularity half (the Sleep Regularity Index), REM measured (no change).
 
-1. **Ship** the naps and chat 11's changes in the final build; tune the nap thresholds (Android's defaults: 20 to
-   90 min, 0.08 g, resting + 8 bpm) only when real nap answers exist. On 5 Dec the owner reported too many nap
-   questions, most of them wrong, and that nobody can give exact minutes: State → open work item 1 and Rules
-   (5 Dec) decide the new form.
-2. **With his file:** REM share (27.5 % of sleep on sleep-accel against 23.5 %; the owner's own nights read higher, private),
-   S12's share of High mornings (then test standardising the combined deviation by its own spread), the strap's
-   band sleep state on a 5.0 as a third witness for naps and onset, the step divisor's windows, check-in answers
-   against Charge, Rest and Stress, the regularity index on real weeks.
+1. **Build 441** limits nap prompts and separates uncertain answers. Keep thresholds until supported by independent evidence. The separate manual sleep editor still needs the checks in [State](STATE.md).
+2. **Private review complete.** Checked REM share, band state, regularity, steps, check-in associations and S12 including prior-only baselines and standardization. The new [public-data comparison](audits/whoop5-2026-12-14/feedback.md) found opposite directions of REM bias. Keep the formulas. Use future voluntary snapshots to separate morning calculations from later revisions.
 3. **S13 needs a nocturnal norm:** a published distribution of the night's lowest heart rate and of nightly RMSSD
    by age (Natarajan et al., Lancet Digit Health 2020, for RMSSD; read it in full first). The daytime-like Fitbit
    norm (Quer 2020) is not the same measurement.

@@ -7,10 +7,9 @@ The protocol is handbook features/lab.md. The file holds the wearer's health dat
 dist/private/lab/<file name>/ (ignored, never committed or uploaded) and only aggregates are printed:
   - lab.json: the build, phone, settings and what the Simple screens concluded at export time;
   - what the file holds (backup tables and row counts, the strap log's size);
-  - sleep truth: the "sleep times right" answers, and the nights the wearer corrected on the Sleep tab (the
+  - sleep feedback: the "sleep times right" answers, and the nights the wearer corrected on the Sleep tab (the
     detected onset is kept beside the corrected one, `startTsAdjusted`);
-  - the morning check-ins against Charge, Rest and Stress (Spearman rank correlation, n), the n-of-1
-    validation of handbook features/checkup.md;
+  - the morning check-ins against Charge, Rest and Stress (Spearman rank correlation, n), the subjective comparison of handbook features/checkup.md;
   - how the morning Stress number falls into its bands (finding S12);
   - what each Simple Trends chart would say over the last 30 and 90 days (finding S14);
   - per-day coverage of the main readings.
@@ -21,6 +20,7 @@ import json
 import math
 import os
 import sqlite3
+import statistics
 import sys
 import zipfile
 from pathlib import Path
@@ -123,6 +123,64 @@ def night_intervals(db, device, start, end):
         {"id": device, "a": start, "b": end})]
 
 
+def snapshots(rows):
+    prefix = "NOOP check-in v1 "
+    records = {}
+    for day, note in rows:
+        if not isinstance(note, str) or not note.startswith(prefix):
+            continue
+        try:
+            rec = json.loads(note[len(prefix):])
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(rec, dict):
+            records[day] = rec
+    return records
+
+
+def available_scores(records, key):
+    """No carry, imputation or fallback to what a later export said."""
+    return {day: r[key] for day, r in records.items()
+            if r.get("manual") is False and r.get("updating") is False
+            and type(r.get(key)) in (int, float) and math.isfinite(r[key])}
+
+
+def nap_counts(entries):
+    return tuple(sum(r.get("answer") == answer for r in entries) for answer in ("yes", "no", "unsure"))
+
+
+def profile_differences(live, saved):
+    """Compare only shared keys. Missing preferences are common in backups."""
+    keys = ("age", "sex", "heightCm", "weightKg", "hrMaxOverride")
+    return [k for k in keys if k in live and "profile." + k in saved and live[k] != saved["profile." + k]]
+
+
+def timing_answers(numeric, records):
+    """A later check-in without a timing question supersedes an earlier timing answer on that date."""
+    result = dict(numeric)
+    for day, record in records.items():
+        result.pop(day, None)
+        if record.get("timing") in ("right", "wrong"):
+            result[day] = int(record["timing"] == "right")
+    return result
+
+
+def calibration_summary(data):
+    # Same filtering and positive nearest-rank tie break as StepCalibration.calibrate.
+    pairs = [(phone, ticks) for _, phone, ticks in data.get("windows", []) if phone >= 500 and ticks >= 100]
+    out = f"{len(pairs)} eligible quarters, {sum(p >= 1000 for p, _ in pairs)} with at least 1000 phone steps"
+    if pairs:
+        ratios = sorted(t / p for p, t in pairs)
+        q1, median, q3 = [ratios[math.floor(q * (len(pairs) - 1) + 0.5)] for q in (0.25, 0.5, 0.75)]
+        out += f", median {math.floor(median * 100 + 0.5) / 100:.2f} (middle half {q1:.3f}–{q3:.3f})"
+    active = data.get("ticksPerStepInUse")
+    learned = data.get("result", {}).get("ticksPerStep")
+    out += f", last success {learned}, in profile at export {active}"
+    if learned and active and abs(learned - active) >= 0.02:
+        out += " — differ, check the last completed scoring pass before interpreting totals"
+    return out
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not args:
@@ -139,6 +197,17 @@ def main():
         print(f"\n== lab.json (schema {lab.get('schema')}), exported {lab.get('exportedAt')}")
         for key in ("app", "device", "profile", "strap", "checkIn", "workouts"):
             print(f"  {key}: {lab.get(key)}")
+        settings = folder / "backup/settings.json"
+        if settings.is_file():
+            mismatch = profile_differences(lab.get("profile", {}), json.loads(settings.read_text()))
+            if mismatch:
+                print("  Saved profile differs from live export for", ", ".join(mismatch))
+        if "stepCalibration" in lab:
+            print("  steps:", calibration_summary(lab["stepCalibration"]))
+        if "napFeedback" in lab:
+            print("  nap answers (yes, no, unsure):", nap_counts(lab["napFeedback"]))
+        else:
+            print("  nap answers unavailable in this export")
         week = lab.get("week", {})
         print(f"  week {week.get('weekStart')}: engine balance {week.get('engineBalance')}; "
               f"Simple adherence {week.get('adherence')}")
@@ -187,7 +256,7 @@ def main():
     if series:
         print(f"\n== metric series keys: {', '.join(sorted(series)[:30])}")
 
-    # The morning Stress number is computed on screen, not stored: lab.json carries it (stressDaily).
+    # Historical chart recomputed with the current baseline. This is not a morning snapshot.
     if lab_path.exists() and lab.get("stressDaily"):
         series["stress"] = {r["day"]: r["value"] for r in lab["stressDaily"]}
 
@@ -202,7 +271,33 @@ def main():
                 if v is not None:
                     checkins.setdefault(q, {})[d] = v
     print(f"\n== morning check-ins: {', '.join(f'{q}: {len(v)} days' for q, v in checkins.items()) or 'none'}")
-    right = checkins.get(SLEEP_TIMES_Q, {})
+    records = {}
+    if journal and "notes" in t[journal][0]:
+        records = snapshots(db.execute(f'SELECT day, notes FROM "{journal}" WHERE question = ?',
+                                       (next(iter(CHECKIN)),)))
+    if records:
+        print(f"  at save: {len(records)} snapshots, {sum(r.get('manual') is True for r in records.values())} manual, "
+              f"{sum(r.get('updating') is True for r in records.values())} updating")
+        print("  timing unsure", sum(r.get("timing") == "unsure" for r in records.values()),
+              "without timing answer", sum(r.get("timing") is None for r in records.values()),
+              "rough bed/up estimates", sum(r.get("bedEstimate") is not None for r in records.values()),
+              sum(r.get("upEstimate") is not None for r in records.values()))
+        for q, key in zip(CHECKIN, ("charge", "rest", "stress")):
+            current = available_scores(records, key)
+            later = {d: r["recovery"] for d, r in day_rows.items() if "recovery" in r} if key == "charge" \
+                else series.get(CHECKIN[q], {})
+            changes = [abs(current[d] - later[d]) for d in current.keys() & later.keys()]
+            if changes:
+                print(f"  {key} at save vs export, n {len(changes)}, median absolute difference "
+                      f"{statistics.median(changes):.3f}, max {max(changes):.3f}")
+            answers = checkins.get(q, {})
+            days_with_both = sorted(set(answers) & set(current))
+            rho = spearman([answers[d] for d in days_with_both], [current[d] for d in days_with_both])
+            shown = "n/a" if rho is None else f"{(-rho if key == 'stress' else rho):+.2f}"
+            print(f"  {key} at automatic check-in, excluding known updates: n {len(days_with_both)}, agreement {shown}")
+    else:
+        print("  No scores captured at check-in. Retrospective comparisons only.")
+    right = timing_answers(checkins.get(SLEEP_TIMES_Q, {}), records)
     if right:
         wrong_days = sorted(d for d, v in right.items() if v < 1)
         print(f"  sleep times right on {len(right) - len(wrong_days)} of {len(right)} mornings; wrong on: "
@@ -211,11 +306,14 @@ def main():
     if sessions:
         cols = t[sessions][0]
         edited = db.execute(f'SELECT startTs, endTs, startTsAdjusted FROM "{sessions}" WHERE userEdited = 1').fetchall()
-        shifts = sorted((adj - start) / 60 for start, _, adj in edited if adj is not None)
-        print(f"  nights corrected on the Sleep tab: {len(edited)}"
-              + (f"; onset moved by median {shifts[len(shifts) // 2]:+.0f} min (range {shifts[0]:+.0f} to {shifts[-1]:+.0f})"
+        long_edits = [(start, adj) for start, end, adj in edited
+                      if end - (adj if adj is not None else start) >= 10800]
+        shifts = sorted((adj - start) / 60 for start, adj in long_edits if adj is not None)
+        print(f"  edited or manual sessions: {len(edited)}, of which {len(long_edits)} lasted at least 3 h"
+              + (f"; onset moved by median {statistics.median(shifts):+.0f} min (range {shifts[0]:+.0f} to {shifts[-1]:+.0f})"
                  if shifts else "")
               + ". The corrected wake time replaces the detected one, so wake errors show only as 'wrong' answers.")
+    print("  Retrospective scores at export. Stress uses the export-time baseline. Answers are subjective.")
     for q, score in CHECKIN.items():
         answers = checkins.get(q, {})
         source = {d: r["recovery"] for d, r in day_rows.items() if "recovery" in r} if score == "recovery" \
@@ -232,7 +330,7 @@ def main():
         vals = [stress[d] for d in sorted(stress)[-days:]]
         high = sum(v >= 2.0 for v in vals)
         low = sum(v < 1.0 for v in vals)
-        print(f"\n== S12, morning Stress bands over {len(vals)} days: high {high}, medium {len(vals) - high - low}, low {low}")
+        print(f"\n== S12, retrospective Stress bands over {len(vals)} days: high {high}, medium {len(vals) - high - low}, low {low}")
 
     print("\n== S14, what each Simple Trends chart would say")
     charts = {"Charge": "recovery", "Resting heart rate": "restingHr", "HRV": "avgHrv", "Effort": "strain"}
@@ -251,7 +349,7 @@ def main():
     if sessions and "hrSample" in t and "rrInterval" in t:
         nights = db.execute(f'SELECT deviceId, startTs, endTs, startTsAdjusted, avgHrv, restingHr FROM "{sessions}" '
                             f'WHERE endTs - COALESCE(startTsAdjusted, startTs) >= 10800 ORDER BY endTs DESC LIMIT 30').fetchall()
-        print(f"\n== raw streams, last {len(nights)} nights of 3 h or more")
+        print(f"\n== raw streams, last {len(nights)} sessions of 3 h or more")
         print("  night (end)        HR cover  HR gap  R-R n    R-R flagged  RMSSD(clean)  stored HRV  SpO2 n  resp n  skin n")
         for owner, start, end, adj, stored_hrv, stored_rhr in nights:
             device = owner.removesuffix("-noop")
@@ -286,6 +384,9 @@ def main():
     if log.exists():
         text = log.read_text(errors="replace").splitlines()
         print(f"\n== strap log: {len(text):,} lines")
+        for marker in ("session ended — reason=HISTORY_COMPLETE", "bootstrap FAILED opening store",
+                       "background time expired mid-pass"):
+            print(f"  {marker}: {sum(marker in line for line in text)}")
 
 
 if __name__ == "__main__":

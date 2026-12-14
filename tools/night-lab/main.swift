@@ -69,8 +69,19 @@ enum Backup {
 
         let dayFmt = DateFormatter(); dayFmt.dateFormat = "yyyy-MM-dd"
         let labelFmt = DateFormatter(); labelFmt.dateFormat = "MM-dd HH:mm"
+        // A long daytime nap and the main night can both end on the same day. One check-in
+        // gets one vote. Prefer the longest qualifying session, then the earliest finish.
+        let primary = Dictionary(grouping: sessions.indices) { i in
+            dayFmt.string(from: Date(timeIntervalSince1970: TimeInterval(sessions[i].end)))
+        }.mapValues { indices in
+            indices.max { a, b in
+                let lhs = sessions[a], rhs = sessions[b]
+                let x = lhs.end - lhs.start, y = rhs.end - rhs.start
+                return x == y ? lhs.end > rhs.end : x < y
+            }
+        }
         var nights: [Night] = []
-        for s in sessions {
+        for (index, s) in sessions.enumerated() {
             let base = s.dev.hasSuffix("-noop") ? String(s.dev.dropLast(5)) : s.dev
             var tagged = false
             rows("SELECT 1 FROM rrInterval WHERE deviceId = \(q(base)) AND srcChannel IN (5, 6, 7) LIMIT 1") { _ in tagged = true }
@@ -99,7 +110,8 @@ enum Backup {
             let endDate = Date(timeIntervalSince1970: TimeInterval(s.end))
             var n = Night(label: labelFmt.string(from: Date(timeIntervalSince1970: TimeInterval(s.start))),
                           start: s.start, end: s.end, stages: stages, rr: rr, hr: hr)
-            n.rested = rested[dayFmt.string(from: endDate)]
+            let day = dayFmt.string(from: endDate)
+            if primary[day] == index { n.rested = rested[day] }
             n.edited = s.edited
             n.storedHRV = s.hrv
             n.storedRHR = s.rhr
@@ -124,7 +136,7 @@ enum Backup {
             nights.append(n)
         }
         sqlite3_close(db)
-        var note = "\(nights.count) nights of 3 h or more from \(computed.isEmpty ? "the backup's sessions" : "NOOP's own detected sessions")"
+        var note = "\(nights.count) sessions of 3 h or more from \(computed.isEmpty ? "the backup's sessions" : "NOOP's own detected sessions")"
         let edits = sessions.filter(\.edited).count
         if edits > 0 {
             note += "\nEdited sessions: \(edits). Replayed with corrected times. Stored HRV and resting HR may predate edits."

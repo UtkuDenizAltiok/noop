@@ -58,12 +58,7 @@ done in the session after his two weeks of wear, with verification. **This page 
    factor. Reproduce the mismatch with at least 22 synthetic days, including one missing raw samples. Test
    an isolated update of computed steps with no changes to imported values, sleep, workouts, or other scores.
    Avoid reprocessing the whole physiological history for a step-only change.
-4. **With the owner's developer file (after his two weeks):** read the stored windows (`steps.phoneCalibration.
-   windows`) and `ticksPerStepInUse` with `tools/lab.py`: how many windows qualified, their ratios and spread, how
-   many look like partial carries, walking vs running windows, and the strap's daily steps against the phone's on
-   days he carried it. Decide only from that whether the 500-step threshold (≈ 5 min of walking in a window)
-   should rise to ≈ 1,000 (fewer partial-carry windows, but fewer windows) or whether running needs its own divisor.
-   Without such evidence the method stays as it is. Run the pocket-walk test below with it.
+4. **Calibration review completed privately, 14 Dec.** Checked raw pairs and day cycles. Held out whole dates and compared the existing median with a trimmed ratio of sums on matched periods. No support for changing the estimator, raising the threshold or fitting running separately. There were no full-day phone totals or labels for walking style. Build 441 re-reads saved profile inputs on activation and before scoring. A successful prior calibration need not equal the active divisor. Preserve a manual setting. Check the live profile against saved preferences before using it as evidence for a completed pass.
 
 Not to do: read the Health app for calibration (mixed sources, possible feedback loop); use minute windows (edge
 effects); let the phone ever supply daily steps (Utku, 27 Nov: the phone is not always carried; confirmed 5 Dec).

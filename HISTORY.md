@@ -1,5 +1,19 @@
 # History
 
+- **14 Dec — private review and local iPhone 441.** App `a1ef6f69c` on `codex/morning-feedback`.
+  Uncertain check-ins, one rounded nap question, same-day guidance and saved score context. Reload saved
+  iPhone profile inputs after late availability. No migration or formula changes. Reviewed the offered export
+  privately. See [the second PSG cohort, breathing checks and edit reproduction](audits/whoop5-2026-12-14/feedback.md).
+  The review tools separate morning and later values and give each rating one vote. Seventeen synthetic
+  tool tests passed. New behavior was exercised against deliberately broken controls.
+  After correcting clock localization and a parity scanner name collision, all verification steps passed.
+  The run started on `04ddb53e4` (unchanged packages, 646 + 2187 + 327 tests, one skip).
+  The profile fix landed during that run. Rechecked final documentation, translations and ledger.
+  The ratchet, clean governance (127), Mac (2496, two skips), simulator and device Release builds covered
+  the final revision. Verified the seeded check-in visually, the IPA archive and signature after extraction,
+  the app and widget group and the English and German strings. No physical device or Android test.
+  The local file and its hash are in [State](STATE.md). Public updates remain at 440 for iPhone.
+
 - **14 Dec — iPhone step calibration and measurement review.** `main` advanced to `632ca8e7b`.
   Motion & Fitness guidance, one permission request on explicit action, no overlapping runs and calibration
   bounded by the active strap’s latest nonfuture sample. No change to Android’s manual calibration.

@@ -1,5 +1,7 @@
 # The night lab
 
+A check-in is assigned once per local end date, to the longest qualifying session and then the earliest finish in a tie. Missing and uncertain answers do not enter correlations. For stored versus fresh measurements run the [synthetic edit probe](../../audits/whoop5-2026-12-14/feedback.md) after building this tool.
+
 NOOP's shipped nightly **HRV**, **resting heart rate** and **breathing rate** beside candidate methods, all
 computed from the same beats. A health number changes only with evidence ([Rules](../../RULES.md) 2 and 3). This
 tool produces that evidence from the wearer's developer file, a chest-strap night or synthetic nights, before

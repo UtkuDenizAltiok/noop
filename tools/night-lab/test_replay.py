@@ -86,6 +86,11 @@ class ReplayTests(unittest.TestCase):
         self.assertIn("Unedited: HRV 1/1", report)
         self.assertIn("Edited: HRV 0/1", report)
 
+    def test_only_one_check_in_per_wake_day(self):
+        self.db.execute("INSERT INTO sleepSession VALUES('band-noop', 12000, 23600, NULL, NULL, NULL, NULL, 0)")
+        self.db.execute("INSERT INTO journal VALUES(date(10900,'unixepoch','localtime'), 'Check-in: rested (1-5)', 3)")
+        self.assertIn("morning check-ins (rested) on 1.", self.replay())
+
     def test_missing_replay_is_counted_against_stored_nights(self):
         self.beats(6, 20)
         self.assertIn("0/1", self.replay())

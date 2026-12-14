@@ -13,14 +13,14 @@ in this loop". He is not a coder; he answers a few questions and carries one fil
    log), and the one thing no sensor gives: the wearer's own account (the morning check-in).
 2. **The wearer shares one file.** At the agreed review, let the strap finish syncing. A morning after
    the check-in is ideal, but the file can be made later. In Simple mode open **More** and under **Help**
-   tap **Report a problem**. That opens Test Centre. In the full view choose **More → Test Centre**.
+   tap **Feedback and developer export** in build 441 (**Report a problem** in 440). That opens Test Centre. In the full view choose **More → Test Centre**.
    Under **Developer export**, tap **Make the developer file** and AirDrop the ZIP to the Mac. It can
    stay in Downloads. The agent handles the private inbox. No additional vendor export is needed.
 3. **The architect analyses.** `python3.12 -I dist/tools/lab.py <file>` unpacks it into `dist/private/lab/`
    (ignored, never committed or uploaded) and prints the aggregates: check-ins against the scores, sleep-time
    feedback, what the Simple screens concluded, the Stress band shares, coverage.
 4. **The architect improves and checks on his own history.** A candidate algorithm is evaluated offline on the
-   backup's data with the check-ins as referee, before anything ships (Rules 2 and 3: evidence first, both
+   backup's data with independent references, synthetic controls and optional check-ins as context (Rules 2 and 3: evidence first, both
    platforms, landed as instrumentation or behind a switch while the evidence is thin).
 5. **A new build ships; the next file shows whether it helped.** Only aggregates enter the handbook, in the
    record below.
@@ -33,33 +33,29 @@ That keeps NOOP inside its offline rule (`AGENTS.md`: no server, no telemetry).
 | Entry | What | Why the developer needs it |
 |---|---|---|
 | `README.md` | What each entry is, the check-in questions, how to read it | A new agent can start from the file alone |
-| `lab.json` (schema 1) | App and device facts, the settings the algorithms read (age, sex, height, weight, HRmax), the strap model, check-in counts, **each day's morning Stress** (computed on screen, not stored), **what Simple Trends says** for every range and chart, **the week**: the engine's sentences and balance beside Simple mode's lines, chips and adherence, the Workouts "Last 7 days" figures | What the app concluded at export time, which the backup alone cannot say without running the app |
+| `lab.json` (schema 1) | App and device facts, the settings the algorithms read (age, sex, height, weight, HRmax), the strap model, check-in counts, **retrospective Stress** using the baseline at export, optional nap feedback from 441, **what Simple Trends says** for every range and chart, **the week**: the engine's sentences and balance beside Simple mode's lines, chips and adherence, the Workouts "Last 7 days" figures | What the app concluded at export time, which the backup alone cannot say without running the app |
 | `noop-backup.noopbak` | The verified backup: `noop-backup.sqlite` (raw streams, day rows, sleep sessions with corrections beside detected times, workouts, journal) and `settings.json` | Replay: every algorithm can be re-run offline on the real data |
 | `report.txt`, `meta.json`, raw capture, last crash | The Test Centre bundle, scrubbed of identifiers, capped at 20 MB | What the strap and the app did: syncs, drops, clock drift, decoding |
 
-## The truth data, and the science behind it
+## What a report can establish
 
-- **Morning check-in** (Test Centre switch, default off): "How rested do you feel?", "How well did you sleep?",
-  "How relaxed do you feel?", each 1 to 5 with 5 the good end, asked **full screen before the scores are seen**
-  (so the answers are not anchored to them), in the morning: from 04:00, but not before 90 minutes ahead of the
-  wearer's usual wake (median of recent nights), until 14:00. "Not now" asks again an hour later; "Skip today"
-  stops for the day; the Test Centre card has "Answer this morning's check-in" (chat 10, after a check-in offered in the night
-  report). Then, when NOOP saw a night of at least 3 hours ending in the last 18 hours (its fragments bridged
-  like the Sleep tab's): "NOOP saw you fall asleep at 00:31 and wake at 07:52. Is that about right?" Right /
-  Wrong; Wrong opens two time pickers whose times correct the night through the Sleep tab's edit path. Stored as journal numbers under fixed questions (`CheckIn.journalQuestions`,
-  `CheckIn.sleepTimesQuestion`; a storage contract pinned by `CheckInTests`), so they ride every backup with no
-  new table.
-  - Self-reported well-being tracks acute and chronic training load more sensitively and consistently than
+The Test Centre switch defaults to off. Automatic check-ins run in the foreground from 04:00 or 90 minutes before the usual wake time, whichever is later, until 14:00. “Not now” snoozes for an hour. “Skip today” suppresses the prompt for that day. A manual check-in is possible through Test Centre.
+
+- **Build 441.** Rested, slept well and relaxed accept 1–5 or “Not sure”. An uncertain answer counts as completed and has no numeric value. Do not assign a midpoint or zero. The timing question is optional. It asks for agreement within about half an hour when a qualifying night is available. If wrong, the wearer can estimate going to bed and getting up in quarter hours or leave either unknown. These are diary estimates. They do not edit the measured sleep. For Simple mode only, a same-day rested answer of 1 or 2 can soften otherwise upbeat guidance. It cannot change a score.
+- **Storage.** The keys stay compatible with earlier backups. One journal write includes the answers and a versioned JSON note on the rested row (`NOOP check-in v1 `). It holds the time of save, manual and updating flags, optional same-day scores, displayed boundaries, timing judgment and optional local clock estimates in minutes. This is a save-time observation. It cannot prove which score was seen. Separate manual, updating and missing readings. Compare with export-time values to measure revisions. When more than one session qualifies on one date the night lab assigns one rating to the longest, breaking ties by earliest end.
+- **Nap feedback.** At most one distinct candidate per local day. Ask about a rounded midpoint. Only Yes adds the detected interval. Keep the candidate, answer and answer time for the last 300 responses in local preferences and the voluntary developer file under `napFeedback`. Older files have no such field. Unknowns, skipped questions and explicit negatives are different.
+
+**Research context**
+
+- Self-reported well-being tracks acute and chronic training load more sensitively and consistently than
     common objective measures (Saw, Main and Gastin, Br J Sports Med 2016;50:281-291, systematic review of 56
     studies; read at abstract level). The short morning form scores a few items 1 to 5 (McLean et al., Int J
     Sports Physiol Perform 2010;5:367-383). Three items, one per morning number: rested ↔ Charge, slept well ↔
     Rest, relaxed ↔ Stress.
-  - What it can prove: whether a score follows the wearer's own experience over weeks (rank correlation,
-    n-of-1). What it cannot prove: physiological truth. Both are reported as such.
+- Rank agreement over weeks can describe how the score follows a single wearer’s experience. It cannot establish physiological accuracy.
 - **Sleep times**: NOOP already lets the wearer correct a night on the Sleep tab and keeps the detected onset
   beside the corrected one (`CachedSleepSession.startTs` immutable, `startTsAdjusted`, `userEdited`, #318).
-  The check-in's Right/Wrong answer marks the nights to look at; a correction (now made in the check-in itself)
-  records a difference from the detected onset. The wearer’s estimate cannot establish the exact minute.
+  Timing feedback flags nights for review. Only the separate Sleep tab editor writes corrections in build 441. The wearer’s estimate cannot establish the exact minute.
   Limit: a corrected **wake** time replaces the detected one, so wake errors show only as "Wrong" answers
   (preserving the detected wake would need a migration and its Room twin; a candidate for later).
 
@@ -71,7 +67,7 @@ That keeps NOOP inside its offline rule (`AGENTS.md`: no server, no telemetry).
 2. Data health: rows per table, days covered, raw streams present (`hrSample`, `rrInterval`, `spo2Sample`,
    `respSample`, `skinTempSample`, `rawBatch`), the strap log's drops and syncs. Anything missing on a WHOOP 5.0
    is a bug candidate (upstream says 5.0's deeper metrics "are still being figured out").
-3. Truth: check-ins against Charge, Rest and Stress (Spearman, n); "Wrong" sleep mornings and corrected onsets.
+3. Compare the saved settings with the live profile and the most recent calibration. Investigate discrepancies before changing any formula. Compare eligible same-day check-ins against Charge, Rest and Stress (Spearman, n); "Wrong" sleep mornings and corrected onsets.
 4. Findings: S12 (Stress band shares), S14 (how often Trends says up or down on real months), F23 (engine
    balance against Simple adherence), anything new.
    Then run the [night lab](../tools/night-lab/README.md) on the file's database: shipped HRV, resting heart
@@ -90,8 +86,7 @@ That keeps NOOP inside its offline rule (`AGENTS.md`: no server, no telemetry).
 
 ## Record (aggregates only)
 
-- 14 Dec 2026. The planned export after the two-week wear period is due. See [State](../STATE.md)
-  for its status. The 27 Nov decision below applied to the period before the fresh start.
+- 14 Dec 2026. Completed the planned review privately. The previous file cannot reconstruct save-time scores. Build 441 records them where available. See the [independent tests](../audits/whoop5-2026-12-14/feedback.md). No new review date is scheduled.
 
 - 27 Nov 2026 (chat 10): the check-in rebuilt as above; `lab.json` gained `stepCalibration` (the divisor in use,
   the last iPhone calibration and its paired 15-minute windows, `StepCalibration`). **No file is coming for now:**

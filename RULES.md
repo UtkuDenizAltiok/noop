@@ -66,12 +66,13 @@ migrations) and are not repeated here. Feature rules live with their feature in 
   of falling asleep, and he does not look at a clock in the last and first minutes of the night, so NOOP never asks
   for one. The strap measures the minutes; the wearer answers only what a person knows. The check-in asks whether
   NOOP's times look about right (within about half an hour); only when they do not, it asks about when he went to bed
-  (put the phone away) and got up, in quarter hours with "Not sure", and NOOP re-scores the night inside that window,
-  never storing a guess as an exact sleep time (the diary sets the rest interval and the device scores sleep inside
+  (put the phone away) and got up, in quarter hours with "Not sure". On 14 Dec the owner emphasized that
+  times and feelings are uncertain. Keep them optional and separate from the detector. A guess must never
+  change a measured interval or train a score on its own (the diary sets the rest interval and the device scores sleep inside
   it: Smith et al., AASM actigraphy guideline, J Clin Sleep Med 2018; diaries ask for estimates: Carney et al.,
   Consensus Sleep Diary, SLEEP 2012; people misjudge how long they took to fall asleep, most of all those who sleep
   poorly: Harvey and Tang, Psychol Bull 2012). Naps: yes / no / not sure about a rounded time, no minutes, at most
-  one question a day, with thresholds tuned on his answers. Asking nothing is not the answer: the wrist reads quiet
+  one question a day. Use answers to investigate errors, with independent checks before tuning. Asking nothing is not the answer: the wrist reads quiet
   wakefulness as sleep (Marino et al., SLEEP 2013), so only the wearer can catch a missed second sleep or a quiet
   hour read as a nap.
 - **Steps: the iPhone is not always carried (27 Nov; confirmed 5 Dec).** The phone may calibrate the strap's count
