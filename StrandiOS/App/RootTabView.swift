@@ -737,7 +737,7 @@ private struct SimpleMoreIndex: View {
         case .backupSync:    MoreRow("Backup & Sync", "externaldrive.fill.badge.icloud", .backupSync)
         case .plainGuide:    MoreRow("What the numbers mean", "questionmark.circle.fill", .plainGuide)
         // The Test Centre holds the strap log and the bug report; in the full list it sits under App.
-        case .reportProblem: MoreRow("Report a problem", "stethoscope", .testCentre)
+        case .reportProblem: MoreRow("Feedback and developer export", "stethoscope", .testCentre)
         case .settings:      MoreRow("Settings", "gearshape.fill", .settings)
         }
     }

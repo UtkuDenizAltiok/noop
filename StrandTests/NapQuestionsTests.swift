@@ -37,4 +37,30 @@ final class NapQuestionsTests: XCTestCase {
             XCTAssertLessThanOrEqual(start + NapQuestions.windowSeconds, now - NapQuestions.settleSeconds)
         }
     }
+
+    func testOneRoundedQuestionPerLocalDayAndExplicitAnswers() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000 + 10 * 3600)
+        let t = Int(calendar.startOfDay(for: now).timeIntervalSince1970)
+        let first = napQ(t + 36000, t + 37500)
+        let next = napQ(t + 41000, t + 43000)
+        XCTAssertEqual(NapQuestions.roundedMiddle(first), t + 36900)
+        for answer: NapQuestions.Answer in [.yes, .no, .unsure] {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            XCTAssertNil(NapQuestions.offer([napQ(t - 4000, t - 1000)], now: now, calendar: calendar, defaults: defaults))
+            XCTAssertEqual(NapQuestions.offer([first], now: now, calendar: calendar, defaults: defaults), first)
+            XCTAssertEqual(NapQuestions.offer([first, next], now: now, calendar: calendar, defaults: defaults), first)
+            XCTAssertNil(NapQuestions.offer([next], now: now, calendar: calendar, defaults: defaults))
+            NapQuestions.markAnswered(first, answer: answer, now: now, defaults: defaults)
+            XCTAssertNil(NapQuestions.offer([first, next], now: now, calendar: calendar, defaults: defaults))
+            XCTAssertEqual(NapQuestions.feedback(in: defaults).first?.answer, answer)
+            XCTAssertEqual(NapQuestions.feedback(in: defaults).first?.candidate, first)
+            let tomorrow = napQ(t + 86400 + 36000, t + 86400 + 37500)
+            XCTAssertEqual(NapQuestions.offer([tomorrow], now: now.addingTimeInterval(86400),
+                                               calendar: calendar, defaults: defaults), tomorrow)
+        }
+    }
 }

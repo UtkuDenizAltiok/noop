@@ -10,15 +10,13 @@ import ZIPFoundation
 
 // MARK: - The morning check-in sheet
 
-/// Three questions on 1-to-5 scales (`CheckIn`), asked full screen before the wearer sees the morning's scores so
-/// the answers are not anchored to them, then whether NOOP's times for last night were right, with the right times
-/// one step away when they were not: a sleep diary beside the strap, the way sleep clinics pair actigraphy with a
-/// diary (Smith et al., AASM clinical practice guideline on actigraphy, J Clin Sleep Med 2018).
+/// Keep the wearer's estimates distinct from the sleep stages and capture only same-day scores.
 struct CheckInSheet: View {
     @EnvironmentObject var repo: Repository
     @EnvironmentObject var intelligence: IntelligenceEngine
     /// The logical day the answers belong to (the journal's own convention: the night and day into this morning).
     let day: String
+    let manual: Bool
     /// Last night as NOOP saw it (`CheckIn.lastNight`), when it saw one.
     let night: (blocks: [CachedSleepSession], times: SleepClockTimes.Times)?
     let onClose: (Outcome) -> Void
@@ -27,25 +25,14 @@ struct CheckInSheet: View {
     enum Outcome { case saved, snoozed, skipped }
 
     @State private var answers: [CheckIn.Item: Int] = [:]
-    @State private var sleepTimesRight: Bool?
-    @State private var fellAsleepAt = Date()
-    @State private var wokeAt = Date()
+    @EnvironmentObject var ble: BLEManager
+    @State private var timing: CheckIn.Timing?
+    @State private var bedtime: Int?
+    @State private var getUp: Int?
     @State private var saving = false
+    @State private var failed = false
 
     private var complete: Bool { answers.count == CheckIn.Item.allCases.count }
-
-    /// The corrected times, when the wearer said NOOP's were wrong: each picked clock time placed on the day
-    /// nearest to NOOP's own time (`CheckIn.resolveClock`). Nil until "Wrong" is chosen.
-    private var corrected: (fellAsleep: Int, woke: Int)? {
-        guard sleepTimesRight == false, let times = night?.times else { return nil }
-        return (CheckIn.resolveClock(fellAsleepAt, near: times.fellAsleep), CheckIn.resolveClock(wokeAt, near: times.woke))
-    }
-
-    /// A correction must leave a night of at least half an hour, woken after falling asleep.
-    private var correctionIsValid: Bool {
-        guard let corrected else { return true }
-        return corrected.woke - corrected.fellAsleep >= 30 * 60
-    }
 
     var body: some View {
         NavigationStack {
@@ -65,9 +52,13 @@ struct CheckInSheet: View {
                         .font(StrandFont.footnote)
                         .foregroundStyle(StrandPalette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if failed {
+                        Text("Couldn’t save your answers. Please try again.")
+                            .font(StrandFont.footnote).foregroundStyle(StrandPalette.statusWarning)
+                    }
                     NoopButton("Save", systemImage: "checkmark", kind: .primary, fullWidth: true) { save() }
-                        .disabled(!complete || saving || !correctionIsValid)
-                        .opacity(complete && correctionIsValid ? 1 : NoopButtonMetrics.disabledOpacity)
+                        .disabled(!complete || saving)
+                        .opacity(complete && !saving ? 1 : NoopButtonMetrics.disabledOpacity)
                     Button { onClose(.skipped) } label: {
                         Text("Skip today")
                             .font(StrandFont.subhead)
@@ -90,12 +81,8 @@ struct CheckInSheet: View {
                 }
             }
         }
-        .onAppear {
-            if let times = night?.times {
-                fellAsleepAt = Date(timeIntervalSince1970: TimeInterval(times.fellAsleep))
-                wokeAt = Date(timeIntervalSince1970: TimeInterval(times.woke))
-            }
-        }
+        .disabled(saving)
+        .interactiveDismissDisabled(saving)
     }
 
     private func question(_ item: CheckIn.Item) -> some View {
@@ -115,6 +102,9 @@ struct CheckInSheet: View {
             }
             .font(StrandFont.footnote)
             .foregroundStyle(StrandPalette.textTertiary)
+            choice(text: String(localized: "Not sure"), chosen: answers[item] == CheckIn.unsure) {
+                answers[item] = CheckIn.unsure
+            }
         }
         .padding(NoopMetrics.cardPadding)
         .background(NoopPanelSurface(cornerRadius: NoopMetrics.cardRadius))
@@ -124,34 +114,40 @@ struct CheckInSheet: View {
         let asleep = Night.clockString(times.fellAsleep)
         let woke = Night.clockString(times.woke)
         return VStack(alignment: .leading, spacing: NoopMetrics.space2) {
-            Text("NOOP saw you fall asleep at \(asleep) and wake at \(woke). Is that about right?")
+            Text("Sleep from \(asleep) to \(woke) — about right within half an hour?")
                 .font(StrandFont.subhead.weight(.semibold))
                 .foregroundStyle(StrandPalette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: NoopMetrics.space2) {
-                choice(text: String(localized: "Right"), chosen: sleepTimesRight == true) { sleepTimesRight = true }
-                choice(text: String(localized: "Wrong"), chosen: sleepTimesRight == false) { sleepTimesRight = false }
+                choice(text: String(localized: "Right"), chosen: timing == .right) { timing = .right }
+                choice(text: String(localized: "Wrong"), chosen: timing == .wrong) { timing = .wrong }
+                choice(text: String(localized: "Not sure"), chosen: timing == .unsure) { timing = .unsure }
             }
-            if sleepTimesRight == false {
-                DatePicker("When did you fall asleep?", selection: $fellAsleepAt, displayedComponents: .hourAndMinute)
-                    .font(StrandFont.subhead)
-                DatePicker("When did you wake up?", selection: $wokeAt, displayedComponents: .hourAndMinute)
-                    .font(StrandFont.subhead)
-                if correctionIsValid {
-                    Text("Saving also corrects last night on the Sleep tab. NOOP keeps its own times beside yours, so the developer can see how far off it was.")
-                        .font(StrandFont.footnote)
-                        .foregroundStyle(StrandPalette.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("Waking should come at least half an hour after falling asleep.")
-                        .font(StrandFont.footnote)
-                        .foregroundStyle(StrandPalette.statusWarning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            if timing == .wrong {
+                estimate("About when did you go to bed?", selection: $bedtime)
+                estimate("About when did you get up?", selection: $getUp)
+                Text("These estimates help check NOOP. To change the sleep record, use the Sleep tab.")
+                    .font(StrandFont.footnote).foregroundStyle(StrandPalette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(NoopMetrics.cardPadding)
         .background(NoopPanelSurface(cornerRadius: NoopMetrics.cardRadius))
+    }
+
+    private func estimate(_ title: LocalizedStringKey, selection: Binding<Int?>) -> some View {
+        VStack(alignment: .leading, spacing: NoopMetrics.space1) {
+            Text(title).font(StrandFont.subhead)
+            Picker(title, selection: selection) {
+                Text("Not sure").tag(nil as Int?)
+                ForEach(0..<96, id: \.self) { quarter in
+                    Text(verbatim: String(format: "%02d:%02d", quarter / 4, quarter % 4 * 15))
+                        .tag(Optional(quarter * 15))
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+        }
     }
 
     private func choice(text: String, chosen: Bool, action: @escaping () -> Void) -> some View {
@@ -192,59 +188,35 @@ struct CheckInSheet: View {
     }
 
     private func save() {
-        guard complete, correctionIsValid else { return }
+        guard complete, !saving else { return }
         saving = true
-        let correction = corrected
-        Task {
-            for item in CheckIn.Item.allCases {
-                if let value = answers[item] {
-                    await repo.saveJournalNumeric(day: day, question: item.journalQuestion, value: Double(value))
-                }
+        failed = false
+        Task { @MainActor in
+            defer { saving = false }
+            let now = Date()
+            let days = repo.days
+            let busy = ble.state.backfilling || intelligence.computing
+            let rest = await repo.exploreSeries(key: "sleep_performance", source: "my-whoop", days: 2)
+            let stored = await repo.series(key: "stress", source: "my-whoop")
+            let stress = StressModel(days: days, stored: stored)
+            let snapshot = CheckIn.Snapshot(
+                capturedAt: Int(now.timeIntervalSince1970), manual: manual,
+                updating: busy || ble.state.backfilling || intelligence.computing,
+                charge: days.last(where: { $0.day == day })?.recovery,
+                rest: rest.last(where: { $0.day == day })?.value,
+                stress: stress?.dayKey == day ? stress?.score : nil,
+                shownStart: night?.times.fellAsleep, shownEnd: night?.times.woke,
+                timing: timing, bedEstimate: CheckIn.diaryMinute(bedtime, timing: timing),
+                upEstimate: CheckIn.diaryMinute(getUp, timing: timing))
+            let rows = CheckIn.entries(day: day, answers: answers, snapshot: snapshot)
+            guard !rows.isEmpty, let store = await repo.storeHandle(),
+                  (try? await store.upsertJournal(rows, deviceId: Repository.journalDeviceId)) == rows.count else {
+                failed = true
+                return
             }
-            if night != nil, let right = sleepTimesRight {
-                await repo.saveJournalNumeric(day: day, question: CheckIn.sleepTimesQuestion, value: right ? 1 : 0)
-            }
-            if let correction, let night, await Self.applyCorrection(correction, to: night, repo: repo) {
-                // Re-score so the morning's numbers use the corrected night, as the Sleep tab's editor does.
-                await intelligence.analyzeRecent()
-                await repo.refresh()
-            }
-            saving = false
+            NotificationCenter.default.post(name: CheckIn.didSave, object: day)
             onClose(.saved)
         }
-    }
-
-    /// Write the wearer's times through the Sleep tab's own edit path (`Repository.editSleepTimes`): the first
-    /// fragment's start becomes "fell asleep" and the last fragment's end becomes "woke" (one call when the night
-    /// is one block). The detected times stay beside the correction in the store. Returns whether anything was
-    /// written: a time within a minute of NOOP's is left alone.
-    @MainActor
-    static func applyCorrection(_ corrected: (fellAsleep: Int, woke: Int),
-                                to night: (blocks: [CachedSleepSession], times: SleepClockTimes.Times),
-                                repo: Repository) async -> Bool {
-        let blocks = night.blocks.sorted { $0.effectiveStartTs < $1.effectiveStartTs }
-        guard let first = blocks.first, let last = blocks.max(by: { $0.endTs < $1.endTs }) else { return false }
-        let moveStart = abs(corrected.fellAsleep - night.times.fellAsleep) >= 60
-        let moveEnd = abs(corrected.woke - night.times.woke) >= 60
-        guard moveStart || moveEnd else { return false }
-        if first.startTs == last.startTs {
-            await repo.editSleepTimes(detectedStartTs: first.startTs, oldEndTs: first.endTs,
-                                      storedStagesJSON: first.stagesJSON,
-                                      newStartTs: moveStart ? corrected.fellAsleep : first.effectiveStartTs,
-                                      newEndTs: moveEnd ? corrected.woke : first.endTs)
-            return true
-        }
-        if moveStart, corrected.fellAsleep < first.endTs {
-            await repo.editSleepTimes(detectedStartTs: first.startTs, oldEndTs: first.endTs,
-                                      storedStagesJSON: first.stagesJSON,
-                                      newStartTs: corrected.fellAsleep, newEndTs: first.endTs)
-        }
-        if moveEnd, corrected.woke > last.effectiveStartTs {
-            await repo.editSleepTimes(detectedStartTs: last.startTs, oldEndTs: last.endTs,
-                                      storedStagesJSON: last.stagesJSON,
-                                      newStartTs: last.effectiveStartTs, newEndTs: corrected.woke)
-        }
-        return true
     }
 }
 
@@ -253,6 +225,7 @@ struct CheckInSheet: View {
 /// The morning a check-in is being asked for, as an `Identifiable` for `.fullScreenCover(item:)`.
 struct CheckInMorning: Identifiable {
     let day: String
+    let manual: Bool
     let night: (blocks: [CachedSleepSession], times: SleepClockTimes.Times)?
     var id: String { day }
 }
@@ -280,13 +253,13 @@ struct CheckInPresenter: ViewModifier {
             }
             #if os(iOS)
             .fullScreenCover(item: $offered) { morning in
-                CheckInSheet(day: morning.day, night: morning.night) { finish($0, day: morning.day) }
+                CheckInSheet(day: morning.day, manual: morning.manual, night: morning.night) { finish($0, day: morning.day) }
                     .environmentObject(repo)
                     .environmentObject(intelligence)
             }
             #else
             .sheet(item: $offered) { morning in
-                CheckInSheet(day: morning.day, night: morning.night) { finish($0, day: morning.day) }
+                CheckInSheet(day: morning.day, manual: morning.manual, night: morning.night) { finish($0, day: morning.day) }
                     .environmentObject(repo)
                     .environmentObject(intelligence)
                     .frame(minWidth: 460, minHeight: 620)
@@ -318,7 +291,7 @@ struct CheckInPresenter: ViewModifier {
         let skipped = UserDefaults.standard.string(forKey: CheckIn.skippedDayKey) == today
         let snoozed = now.timeIntervalSince1970 < UserDefaults.standard.double(forKey: CheckIn.snoozedUntilKey)
         guard force || (CheckIn.offerHours.contains(minuteOfDay / 60) && !skipped && !snoozed) else { return }
-        let answered = CheckIn.isComplete(await repo.nativeJournalNumeric(day: today))
+        let answered = CheckIn.isComplete(await repo.nativeJournalAnswers(day: today))
         // Read from the store, not `repo.sleeps`: at launch that cache may not be filled yet. A strap-only
         // wearer's nights are the computed ones, so those are read when no imported night is there.
         let nowTs = Int(now.timeIntervalSince1970)
@@ -331,7 +304,9 @@ struct CheckInPresenter: ViewModifier {
                                            minuteOfDay: minuteOfDay, earliestMinute: earliest,
                                            skippedToday: skipped, snoozed: snoozed, answeredToday: answered)
         else { return }
-        offered = CheckInMorning(day: today, night: CheckIn.lastNight(sessions, now: now, offsetSec: offset))
+        guard offered == nil, scenePhase == .active else { return }
+        let night = CheckIn.lastNight(sessions, now: now, offsetSec: offset)
+        offered = CheckInMorning(day: today, manual: force, night: night)
     }
 }
 
@@ -399,11 +374,16 @@ enum LabSnapshot {
         }
         root["stepCalibration"] = calibration
 
+        let napAnswers = NapQuestions.feedback()
+        if let data = try? JSONEncoder().encode(napAnswers) {
+            root["napFeedback"] = try? JSONSerialization.jsonObject(with: data)
+        }
+
         // Check-ins so far.
         let series = await repo.numericJournalSeries()
         let sleepAnswers = series[CheckIn.sleepTimesQuestion] ?? [:]
         root["checkIn"] = ["enabled": UserDefaults.standard.bool(forKey: CheckIn.enabledKey),
-                           "completedDays": CheckIn.completedDays(series),
+                           "completedDays": CheckIn.completedDays(await repo.journalEntries()),
                            "questions": CheckIn.journalQuestions + [CheckIn.sleepTimesQuestion],
                            "sleepTimesRight": sleepAnswers.values.filter { $0 >= 1 }.count,
                            "sleepTimesWrong": sleepAnswers.values.filter { $0 < 1 }.count] as [String: Any]
@@ -509,7 +489,8 @@ enum DeveloperExport {
         - lab.json: what the app concluded at export time (Simple Trends verdicts for every range and chart, the
           week's comparisons and sentences beside the engine's, the Workouts summary, and each day's morning Stress
           number, which is computed on screen and not stored), the app and device facts, the settings the
-          algorithms read, and the morning check-in counts.
+          algorithms read, check-in counts and napFeedback (candidate, answer and Unix time).
+          stressDaily is the chart recalculated with the baseline at export time.
         - noop-backup.noopbak: a full NOOP backup (a zip holding noop-backup.sqlite and settings.json): raw
           streams, day rows, sleep sessions (with the wearer's own corrections beside the detected times),
           workouts and journal answers. It restores into NOOP from Backup & Sync, and opens with sqlite3.
@@ -518,8 +499,13 @@ enum DeveloperExport {
 
         ## Truth data
         Morning check-ins answered so far: \(checkIns). Journal questions (numeric, under deviceId noop-journal):
-        \(CheckIn.journalQuestions.joined(separator: ", ")), each 1 to 5 with 5 the good end, answered before the
+        \(CheckIn.journalQuestions.joined(separator: ", ")), each 1 to 5 with 5 the good end (null means unsure), normally answered before the
         scores are seen; and \(CheckIn.sleepTimesQuestion) about last night's detected sleep.
+
+        The rested row’s notes beginning with "NOOP check-in v1 " contain JSON at save time. Scores are
+        same-day only and may be absent or updating. Manual answers may follow seeing the scores.
+        shownStart and shownEnd are the times asked about, in Unix seconds. bedEstimate and upEstimate
+        are optional local minutes after midnight, not measured sleep boundaries.
 
         ## How to read it
         In the NOOP handbook checkout (branch handbook): python3.12 -I dist/tools/lab.py <this zip>. The protocol
@@ -555,7 +541,7 @@ enum DeveloperExport {
         let readme = FileExport.BundleEntry(
             name: "README.md",
             data: Data(readme(now: Date(), appVersion: version,
-                              checkIns: CheckIn.completedDays(await repo.numericJournalSeries())).utf8))
+                              checkIns: CheckIn.completedDays(await repo.journalEntries())).utf8))
 
         let zipURL = folder.appendingPathComponent(FileExport.timestampedName("noop-lab", ext: "zip"))
         let entries = [readme, lab] + bundle
@@ -644,7 +630,7 @@ struct DeveloperExportCard: View {
             }
         }
         .task(id: checkInEnabled) {
-            checkInDays = CheckIn.completedDays(await model.repo.numericJournalSeries())
+            checkInDays = CheckIn.completedDays(await model.repo.journalEntries())
         }
     }
 

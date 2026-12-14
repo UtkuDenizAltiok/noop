@@ -27,11 +27,12 @@ extension View {
     func asksAboutNaps() -> some View { modifier(NapQuestionRunner()) }
 }
 
-/// "Did you nap from 15:10 to 15:42?" on the Sleep tab, for the newest nap NOOP thinks it saw. Yes adds it as a
-/// nap (the "Add a nap" path) and works the scores out again; No forgets it. Nothing is added without a Yes.
+/// The rounded time is only a prompt. A Yes adds the original measured interval.
 struct NapQuestionCard: View {
     @EnvironmentObject var repo: Repository
     @EnvironmentObject var intelligence: IntelligenceEngine
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(NapQuestions.pendingKey) private var pendingData: Data?
     @State private var question: NapCandidate?
     @State private var saving = false
 
@@ -40,7 +41,7 @@ struct NapQuestionCard: View {
             if let question {
                 NoopCard(tint: StrandPalette.restColor) {
                     VStack(alignment: .leading, spacing: NoopMetrics.space2) {
-                        Text("Did you nap from \(Night.clockString(question.start)) to \(Night.clockString(question.end))?")
+                        Text("Did you nap around \(Night.clockString(NapQuestions.roundedMiddle(question)))?")
                             .font(StrandFont.headline)
                             .foregroundStyle(StrandPalette.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -50,30 +51,46 @@ struct NapQuestionCard: View {
                             .fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: NoopMetrics.space2) {
                             NoopButton("Yes, add it", systemImage: "checkmark", kind: .primary, fullWidth: true) {
-                                answer(question, yes: true)
+                                answer(question, .yes)
                             }
                             NoopButton("No", systemImage: "xmark", kind: .secondary, fullWidth: true) {
-                                answer(question, yes: false)
+                                answer(question, .no)
                             }
+                        }
+                        .disabled(saving)
+                        NoopButton("Not sure", systemImage: "questionmark", kind: .secondary, fullWidth: true) {
+                            answer(question, .unsure)
                         }
                         .disabled(saving)
                     }
                 }
             }
         }
-        .task { question = NapQuestions.pending.last }
+        .task(id: pendingData) { refreshQuestion() }
+        .onChangeCompat(of: scenePhase) { phase in
+            if phase == .active { refreshQuestion() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshQuestion() }
     }
 
-    private func answer(_ c: NapCandidate, yes: Bool) {
+    private func refreshQuestion() {
+        guard scenePhase == .active, !saving else { return }
+        question = NapQuestions.offer(NapQuestions.pending, now: Date())
+    }
+
+    private func answer(_ c: NapCandidate, _ response: NapQuestions.Answer) {
+        guard !saving, NapQuestions.offer(NapQuestions.pending, now: Date()) == c else {
+            refreshQuestion()
+            return
+        }
         saving = true
+        NapQuestions.markAnswered(c, answer: response)
+        question = nil
+        guard response == .yes else { saving = false; return }
         Task {
-            if yes {
-                await repo.addManualNap(startTs: c.start, endTs: c.end)
-                await intelligence.analyzeRecent()
-                await repo.refresh()
-            }
-            NapQuestions.markAnswered(c)
-            question = NapQuestions.pending.last
+            await repo.addManualNap(startTs: c.start, endTs: c.end)
+            await intelligence.analyzeRecent()
+            await repo.refresh()
             saving = false
         }
     }

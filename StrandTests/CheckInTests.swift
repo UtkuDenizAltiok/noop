@@ -59,14 +59,10 @@ final class CheckInTests: XCTestCase {
         let q = CheckIn.journalQuestions
         XCTAssertTrue(CheckIn.isComplete([q[0]: 3, q[1]: 4, q[2]: 5]))
         XCTAssertFalse(CheckIn.isComplete([q[0]: 3, q[1]: 4]))
-        let series: [String: [String: Double]] = [
-            q[0]: ["2026-11-24": 3, "2026-11-25": 4, "2026-11-26": 2],
-            q[1]: ["2026-11-24": 3, "2026-11-25": 4],
-            q[2]: ["2026-11-25": 5, "2026-11-26": 1],
-            "Alcohol": ["2026-11-24": 1],
-        ]
-        XCTAssertEqual(CheckIn.completedDays(series), 1)
-        XCTAssertEqual(CheckIn.completedDays([:]), 0)
+        let entries = q.map { JournalEntry(day: "d", question: $0, answeredYes: true, notes: nil) }
+        XCTAssertEqual(CheckIn.completedDays(entries + entries), 1)
+        XCTAssertEqual(CheckIn.completedDays(Array(entries.dropLast())), 0)
+        XCTAssertEqual(CheckIn.completedDays([]), 0)
     }
 
     /// Last night is the most recent night that ended in the 18 hours before now, its fragments bridged into one
@@ -102,18 +98,41 @@ final class CheckInTests: XCTestCase {
         XCTAssertEqual(CheckIn.lastNight([edited], now: now, offsetSec: 0)?.times.fellAsleep, t - 24_000)
     }
 
-    /// A clock time picked in the check-in lands on the day nearest NOOP's own time: 23:50 for a 00:31 onset is
-    /// the evening before, 01:30 is the same night.
-    func testAPickedTimeLandsOnTheNearestDay() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        let reference = 1_800_000_000 - (1_800_000_000 % 86_400) + 31 * 60          // 00:31 UTC
-        func at(_ hour: Int, _ minute: Int) -> Date {
-            calendar.date(bySettingHour: hour, minute: minute, second: 0,
-                          of: Date(timeIntervalSince1970: TimeInterval(reference + 5 * 86_400)))!
+    func testDiaryIsOptionalAndSeparateFromTheMeasuredWindow() throws {
+        XCTAssertNil(CheckIn.diaryMinute(17, timing: .wrong))
+        XCTAssertNil(CheckIn.diaryMinute(1440, timing: .wrong))
+        XCTAssertNil(CheckIn.diaryMinute(nil, timing: .wrong))
+        XCTAssertNil(CheckIn.diaryMinute(450, timing: .right))
+        XCTAssertNil(CheckIn.diaryMinute(450, timing: .unsure))
+        XCTAssertEqual(CheckIn.diaryMinute(0, timing: .wrong), 0)
+        XCTAssertEqual(CheckIn.diaryMinute(1425, timing: .wrong), 1425)
+        for timing: CheckIn.Timing? in [nil, .unsure, .right, .wrong] {
+            let context = CheckIn.Snapshot(capturedAt: 40000, manual: false, updating: true, charge: nil,
+                rest: 77, stress: nil, shownStart: 1000, shownEnd: 38000, timing: timing,
+                bedEstimate: CheckIn.diaryMinute(1425, timing: timing), upEstimate: nil)
+            XCTAssertTrue(CheckIn.entries(day: "d", answers: [.rested: 3], snapshot: context).isEmpty)
+            let rows = CheckIn.entries(day: "d", answers: [.rested: 4, .slept: 2, .relaxed: 3], snapshot: context)
+            XCTAssertEqual(rows.map(\.question).prefix(3).map { $0 }, CheckIn.journalQuestions)
+            XCTAssertEqual(rows.count, timing == nil ? 3 : 4)
+            let note = try XCTUnwrap(rows.first?.notes)
+            let json = Data(note.dropFirst("NOOP check-in v1 ".count).utf8)
+            XCTAssertEqual(try JSONDecoder().decode(CheckIn.Snapshot.self, from: json), context)
+            if timing == .unsure { XCTAssertNil(rows.last?.numericValue) }
+            if timing == .right || timing == .wrong { XCTAssertEqual(rows.last?.numericValue, timing == .right ? 1 : 0) }
+            let unsure = CheckIn.entries(day: "d", answers: [.rested: 0, .slept: 2, .relaxed: 0], snapshot: context)
+            XCTAssertEqual(unsure.compactMap(\.numericValue).first, 2)
+            XCTAssertNil(unsure.first?.numericValue)
+            XCTAssertEqual(CheckIn.completedDays(unsure), 1)
         }
-        XCTAssertEqual(CheckIn.resolveClock(at(23, 50), near: reference, calendar: calendar), reference - 41 * 60)
-        XCTAssertEqual(CheckIn.resolveClock(at(1, 30), near: reference, calendar: calendar), reference + 59 * 60)
+    }
+
+    func testTiredCheckInCannotEncourageExertionOrLeakAcrossDays() {
+        XCTAssertTrue(CheckIn.easeOff(rested: 1, day: "d", today: "d", level: .balanced))
+        XCTAssertTrue(CheckIn.easeOff(rested: 2, day: "d", today: "d", level: .primed))
+        XCTAssertFalse(CheckIn.easeOff(rested: 2, day: "y", today: "d", level: .primed))
+        XCTAssertFalse(CheckIn.easeOff(rested: 3, day: "d", today: "d", level: .primed))
+        XCTAssertFalse(CheckIn.easeOff(rested: 1, day: "d", today: "d", level: .rundown))
+        XCTAssertFalse(CheckIn.easeOff(rested: nil, day: "d", today: "d", level: .primed))
     }
 
     /// The README says what the file holds, including lab.json, the backup and the number of check-ins.

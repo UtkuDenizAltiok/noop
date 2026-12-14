@@ -34,6 +34,7 @@ enum CheckIn {
     static let wakeLeadMinutes = 90
 
     /// The answer scale.
+    static let unsure = 0  // UI only. Never written as a score.
     static let scale = 1...5
 
     /// One question.
@@ -64,9 +65,9 @@ enum CheckIn {
     /// The three journal questions, in order.
     static var journalQuestions: [String] { Item.allCases.map(\.journalQuestion) }
 
-    /// Whether every item has an answer among a day's journal numbers.
-    static func isComplete(_ numericAnswers: [String: Double]) -> Bool {
-        Item.allCases.allSatisfy { numericAnswers[$0.journalQuestion] != nil }
+    /// An explicit "Not sure" counts as an answer but is never a number in a correlation.
+    static func isComplete<T>(_ answers: [String: T]) -> Bool {
+        Item.allCases.allSatisfy { answers[$0.journalQuestion] != nil }
     }
 
     /// The hours of the local day in which the check-in is offered: from the 04:00 day rollover to 14:00.
@@ -152,25 +153,61 @@ enum CheckIn {
         }
     }
 
-    /// The moment a clock time picked in the check-in means: the given hour and minute on the day before, the
-    /// day of, or the day after `reference` (the time NOOP saw), whichever is nearest to it. A wearer who
-    /// corrects "fell asleep 00:31" to 23:50 means the evening before.
-    static func resolveClock(_ chosen: Date, near reference: Int, calendar: Calendar = .current) -> Int {
-        let parts = calendar.dateComponents([.hour, .minute], from: chosen)
-        let referenceDate = Date(timeIntervalSince1970: TimeInterval(reference))
-        let candidates = (-1...1).compactMap { offset -> Int? in
-            guard let day = calendar.date(byAdding: .day, value: offset, to: referenceDate),
-                  let at = calendar.date(bySettingHour: parts.hour ?? 0, minute: parts.minute ?? 0, second: 0, of: day)
-            else { return nil }
-            return Int(at.timeIntervalSince1970)
+    // Diary estimates are optional and deliberately separate from measured sleep boundaries.
+    enum Timing: String, Codable { case right, wrong, unsure }
+
+    struct Snapshot: Codable, Equatable {
+        let capturedAt: Int
+        let manual: Bool
+        let updating: Bool
+        let charge: Double?
+        let rest: Double?
+        let stress: Double?
+        let shownStart: Int?
+        let shownEnd: Int?
+        let timing: Timing?
+        let bedEstimate: Int?
+        let upEstimate: Int?
+
+        var note: String? {
+            guard let data = try? JSONEncoder().encode(self) else { return nil }
+            return "NOOP check-in v1 " + String(decoding: data, as: UTF8.self)
         }
-        return candidates.min { abs($0 - reference) < abs($1 - reference) } ?? reference
     }
 
-    /// How many days of the given journal series hold a complete check-in.
-    static func completedDays(_ series: [String: [String: Double]]) -> Int {
-        let perQuestion = journalQuestions.map { Set((series[$0] ?? [:]).keys) }
-        guard let first = perQuestion.first else { return 0 }
-        return perQuestion.dropFirst().reduce(first) { $0.intersection($1) }.count
+    /// Keep a time on the local clock, in quarter hours from midnight. Midnight is a valid answer.
+    static func diaryMinute(_ minute: Int?, timing: Timing?) -> Int? {
+        guard timing == .wrong, let minute, (0..<1440).contains(minute), minute % 15 == 0 else { return nil }
+        return minute
+    }
+
+    /// A check-in belongs to exactly one day. It can soften a suggestion, never encourage more exertion.
+    static func easeOff(rested: Double?, day: String?, today: String, level: ReadinessEngine.Level) -> Bool {
+        guard day == today, rested == 1 || rested == 2 else { return false }
+        return level == .primed || level == .balanced
+    }
+
+    static let didSave = Notification.Name("NOOP.checkInSaved")
+
+    /// One transaction keeps each set of answers and the score context together, even across a sync.
+    static func entries(day: String, answers: [Item: Int], snapshot: Snapshot) -> [JournalEntry] {
+        var rows: [JournalEntry] = []
+        for item in Item.allCases {
+            guard let value = answers[item], value == unsure || scale.contains(value) else { return [] }
+            rows.append(JournalEntry(day: day, question: item.journalQuestion, answeredYes: true,
+                                     notes: item == .rested ? snapshot.note : nil, numericValue: value == unsure ? nil : Double(value)))
+        }
+        if let timing = snapshot.timing, snapshot.shownStart != nil, snapshot.shownEnd != nil {
+            rows.append(JournalEntry(day: day, question: sleepTimesQuestion, answeredYes: true,
+                                     notes: nil, numericValue: timing == .unsure ? nil : (timing == .right ? 1 : 0)))
+        }
+        return rows
+    }
+
+    static func completedDays(_ entries: [JournalEntry]) -> Int {
+        let answers = entries.filter { journalQuestions.contains($0.question) }
+        return Dictionary(grouping: answers, by: \.day).values.filter {
+            Set($0.map(\.question)).count == journalQuestions.count
+        }.count
     }
 }

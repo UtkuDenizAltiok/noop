@@ -5,8 +5,8 @@ import WhoopStore
 /// Naps NOOP asks about (chat 10; Utku, 27 Nov 2026: naps go unrecognised). A still daytime run must last 90
 /// minutes to become a sleep session (`SleepStager.daytimeMinSleepMin`), so a 20 to 60 minute nap never does.
 /// `NapDetector` (the twin of Android's review-card detector) finds quiet runs of 20 to 90 minutes with a heart
-/// rate near the resting band in the day's recent hours; each becomes a question on the Sleep tab ("Did you nap
-/// from 15:10 to 15:42?"), and only a Yes adds it, through the Sleep tab's own "Add a nap" path
+/// rate near the resting band in the day's recent hours; one can become a question on the Sleep tab ("Did you nap
+/// around 15:30?"), and only a Yes adds it, through the Sleep tab's own "Add a nap" path
 /// (`Repository.addManualNap`). A wrong guess therefore never reaches the totals by itself: heart rate separates
 /// quiet wakefulness from early sleep poorly (2 bpm on 31 PSG nights, `Tools/SleepPSG --section onset`).
 enum NapQuestions {
@@ -66,11 +66,50 @@ enum NapQuestions {
         Set(UserDefaults.standard.stringArray(forKey: answeredKey) ?? [])
     }
 
-    /// Mark a question answered (Yes or No): it leaves the list and is never asked again.
-    static func markAnswered(_ c: NapCandidate) {
-        store(pending: pending.filter { id($0) != id(c) })
-        let list = (UserDefaults.standard.stringArray(forKey: answeredKey) ?? []) + [id(c)]
-        UserDefaults.standard.set(Array(list.suffix(300)), forKey: answeredKey)
+    enum Answer: String, Codable { case yes, no, unsure }
+    struct Feedback: Codable {
+        let candidate: NapCandidate
+        let answer: Answer
+        let at: Int
+    }
+    static let feedbackKey = "naps.feedback.v1"
+    static let offeredKey = "naps.offered.v1"
+
+    static func feedback(in defaults: UserDefaults = .standard) -> [Feedback] {
+        guard let data = defaults.data(forKey: feedbackKey) else { return [] }
+        return (try? JSONDecoder().decode([Feedback].self, from: data)) ?? []
+    }
+
+    static func roundedMiddle(_ c: NapCandidate) -> Int {
+        let quarter = 15 * 60
+        return (c.start + c.durationS / 2 + quarter / 2) / quarter * quarter
+    }
+
+    /// Pin the first question actually displayed. A later scan must never replace it with a second
+    /// question, even if the first was ignored or the app relaunched. Never offer yesterday's backlog.
+    static func offer(_ candidates: [NapCandidate], now: Date, calendar: Calendar = .current,
+                      defaults: UserDefaults = .standard) -> NapCandidate? {
+        let today = Int(calendar.startOfDay(for: now).timeIntervalSince1970)
+        let ts = Int(now.timeIntervalSince1970)
+        guard feedback(in: defaults).last.map({ $0.at < today }) ?? true else { return nil }
+        let eligible = candidates.filter { $0.start >= today && $0.end <= ts && $0.end > $0.start }
+        if let pinned = defaults.string(forKey: offeredKey), pinned.hasPrefix("\(today):") {
+            return eligible.first { pinned == "\(today):" + id($0) }
+        }
+        guard let best = eligible.max(by: {
+            $0.confidence == $1.confidence ? $0.end < $1.end : $0.confidence < $1.confidence
+        }) else { return nil }
+        defaults.set("\(today):" + id(best), forKey: offeredKey)
+        return best
+    }
+
+    static func markAnswered(_ c: NapCandidate, answer: Answer, now: Date = Date(),
+                             defaults: UserDefaults = .standard) {
+        let history = feedback(in: defaults) + [Feedback(candidate: c, answer: answer, at: Int(now.timeIntervalSince1970))]
+        if let data = try? JSONEncoder().encode(Array(history.suffix(300))) { defaults.set(data, forKey: feedbackKey) }
+        let list = (defaults.stringArray(forKey: answeredKey) ?? []) + [id(c)]
+        defaults.set(Array(list.suffix(300)), forKey: answeredKey)
+        defaults.removeObject(forKey: pendingKey)
     }
 
     /// Look at the recent daytime hours (at most every half hour) and add new questions. Reads only what the
@@ -78,6 +117,8 @@ enum NapQuestions {
     @MainActor
     static func runIfDue(repo: Repository, now: Date = Date()) async {
         let nowTs = Int(now.timeIntervalSince1970)
+        let today = Int(Calendar.current.startOfDay(for: now).timeIntervalSince1970)
+        guard (feedback().last?.at ?? 0) < today else { return }
         guard nowTs - UserDefaults.standard.integer(forKey: lastRunKey) >= minimumIntervalSeconds else { return }
         UserDefaults.standard.set(nowTs, forKey: lastRunKey)
         var sessions = await repo.sleepSessions(from: nowTs - lookbackSeconds - 86_400, to: nowTs)
@@ -93,7 +134,7 @@ enum NapQuestions {
             let decision = NapDetector.evaluate(gravity: gravity, hr: hr, restingHr: resting, config: NapConfig())
             if decision.verdict == .nap, let c = decision.candidate { found.append(c) }
         }
-        let merged = newQuestions(pending + found, answered: answered, recorded: recorded)
+        let merged = newQuestions((pending + found).filter { $0.start >= today }, answered: answered, recorded: recorded)
         store(pending: Array(merged.suffix(10)))
     }
 }

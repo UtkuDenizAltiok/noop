@@ -52,6 +52,9 @@ struct LiquidTodayView: View {
     @State private var hydrationGoalML: Int?
 
     // async-loaded via the confirmed Repository accessors
+    @AppStorage(CheckIn.enabledKey) private var checkInEnabled = false
+    @State private var morningAnswer: (day: String, rested: Double?)?
+    @State private var answerRevision = 0
     @State private var restScore: Double?          // sleep_performance, day-keyed
     /// Input providers for the three scores, keyed by recovery / strain / sleep_performance.
     @State private var heroProviderByMetric: [String: ScoreInputProvider] = [:]
@@ -1474,7 +1477,7 @@ struct LiquidTodayView: View {
     /// range with how far the day has got (`SimpleDayPlan`). Every line reads the same values the full
     /// view's card does; the full card's "show" detail is left out because it repeats the sentence.
     private var simpleDaySection: some View {
-        let band21 = SimpleDayPlan.suggestedBand(todaysCharge: simpleTodaysOwnCharge, readiness: readiness.level)
+        let band21 = simpleSuggestedBand
         return VStack(spacing: 8) {
             // The greeting stands alone. The Charge-state pill that sat beside it ("Solid") read as a verdict
             // on the wearer; how sure NOOP is now sits under the scores, in words (`simpleEarlyEstimateLine`).
@@ -1504,7 +1507,14 @@ struct LiquidTodayView: View {
                     }
                     // The verdict as a headline a newcomer can act on, then the reason in a sentence. With no
                     // verdict yet the sentence stands alone, at the headline's weight.
-                    if let headline = simpleDayVerdictHeadline {
+                    if simpleEaseOff {
+                        Text("Start easy and see how you feel")
+                            .font(StrandFont.headline).foregroundStyle(StrandPalette.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("You felt tired this morning. If you still do, keep it light.")
+                            .font(StrandFont.subhead).foregroundStyle(StrandPalette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if let headline = simpleDayVerdictHeadline {
                         Text(headline)
                             .font(StrandFont.rounded(19)).foregroundStyle(StrandPalette.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1541,6 +1551,26 @@ struct LiquidTodayView: View {
                 }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: CheckIn.didSave)) { _ in
+            answerRevision += 1
+        }
+        .task(id: "\(selectedDayKey)-\(answerRevision)-\(checkInEnabled)") {
+            guard checkInEnabled, selectedDayOffset == 0 else { morningAnswer = nil; return }
+            let day = selectedDayKey
+            let values = await repo.nativeJournalNumeric(day: day)
+            guard !Task.isCancelled else { return }
+            morningAnswer = (day, values[CheckIn.Item.rested.journalQuestion])
+        }
+    }
+
+    private var simpleEaseOff: Bool {
+        checkInEnabled && simpleTodaysOwnCharge != nil && strapStaleDays == nil &&
+            CheckIn.easeOff(rested: morningAnswer?.rested, day: morningAnswer?.day,
+                            today: selectedDayKey, level: readiness.level)
+    }
+
+    private var simpleSuggestedBand: ClosedRange<Int>? {
+        simpleEaseOff ? nil : SimpleDayPlan.suggestedBand(todaysCharge: simpleTodaysOwnCharge, readiness: readiness.level)
     }
 
     /// The verdict as a headline, or nil while readiness has none (the sentence then stands alone). Shown
@@ -1631,8 +1661,7 @@ struct LiquidTodayView: View {
             stored = restScore
             if let key = carriedRestDayKey { scoreDay = key }
         }
-        let band = kind == .effort
-            ? SimpleDayPlan.suggestedBand(todaysCharge: simpleTodaysOwnCharge, readiness: readiness.level) : nil
+        let band = kind == .effort ? simpleSuggestedBand : nil
         return SimpleScoreSnapshot(
             kind: kind, selectedDayKey: selectedDayKey, isToday: selectedDayOffset == 0,
             stored: stored, scoreDayKey: scoreDay, calibratingNights: calibrating,
