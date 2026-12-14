@@ -117,11 +117,42 @@ final class EffortHRmaxOverrideTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testLateProfileReadsSavedInputsWithoutReplacingManualStepScale() throws {
+        let suite = "LateProfile-" + UUID().uuidString
+        let d = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { d.removePersistentDomain(forName: suite) }
+        let p = ProfileStore(defaults: d, readable: false)
+        XCTAssertNil(d.object(forKey: "profile.dateOfBirth"))
+        XCTAssertNil(d.object(forKey: "profile.age"))
+        d.set(41, forKey: "profile.age")
+        d.set(192, forKey: "profile.hrMaxOverride")
+        d.set(182.0, forKey: "profile.heightCm")
+        d.set(85.5, forKey: "profile.weightKg")
+        d.set(1.13, forKey: "profile.stepTicksPerStep")
+        p.refreshScoringInputs()
+        XCTAssertEqual(p.age, 41)
+        XCTAssertEqual(p.hrMaxOverride, 192)
+        XCTAssertEqual(p.heightCm, 182)
+        XCTAssertEqual(p.weightKg, 85.5)
+        XCTAssertEqual(p.stepTicksPerStep, 1.13)
+        p.stepTicksPerStep = 1.25
+        p.refreshScoringInputs()
+        XCTAssertEqual(p.stepTicksPerStep, 1.25)
+        d.removeObject(forKey: "profile.stepTicksPerStep")
+        p.refreshScoringInputs()
+        XCTAssertEqual(p.stepTicksPerStep, 1.25)
+        let dob = ProfileStore.dateOfBirth(forAge: 38)
+        d.set(dob, forKey: "profile.dateOfBirth")
+        p.refreshScoringInputs()
+        XCTAssertEqual(p.age, 38)
+    }
+
     // MARK: fixture
 
     /// A profile with the given age and override, with the stored defaults restored afterwards.
     ///
-    /// `ProfileStore` writes straight to `UserDefaults.standard` and has no injectable suite, so a test
+    /// `ProfileStore` uses `UserDefaults.standard` by default, so a test
     /// that sets a birth date or an override leaves it there for whatever runs next. That is not
     /// hypothetical for this key in particular: `IntelligenceEngine` reads `hrMaxOverride` to choose the
     /// HRmax it scores with, so a stray 195 left behind here would quietly rescore another suite's

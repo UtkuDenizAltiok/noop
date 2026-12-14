@@ -1,3 +1,6 @@
+#if os(iOS)
+import UIKit
+#endif
 import Foundation
 import Combine
 import SwiftUI
@@ -79,7 +82,7 @@ final class ProfileStore: ObservableObject {
         }
     }
 
-    private let d = UserDefaults.standard
+    private let d: UserDefaults
     private enum K {
         static let dateOfBirth = "profile.dateOfBirth"
         /// Pre-#146 age key. No longer the source of truth; kept mirrored from `dateOfBirth` so the
@@ -99,7 +102,17 @@ final class ProfileStore: ObservableObject {
         static let avatar = "profile.avatarImageData"
     }
 
-    init() {
+    private static var readable: Bool {
+        #if os(iOS)
+        UIApplication.shared.isProtectedDataAvailable
+        #else
+        true
+        #endif
+    }
+
+    /// The app can start for a strap sync before the first unlock. Never migrate a placeholder age then.
+    init(defaults: UserDefaults = .standard, readable: Bool? = nil) {
+        d = defaults
         // #146 age migration. `dateOfBirth` is authoritative whenever it exists, so age advances on
         // its own. A pre-#146 install — or a `.noopbak` restore, which writes only the legacy Int age
         // and clears any stale DOB (see `BackupSettings.apply`) — has no DOB yet, so derive one from
@@ -119,8 +132,10 @@ final class ProfileStore: ObservableObject {
         // and its mirrored age explicitly — otherwise a migrated/derived DOB never reaches storage
         // until the user next edits it. Written from the LOCAL (not `self.dateOfBirth`, which Swift
         // forbids reading before every stored property is initialized).
-        d.set(resolvedDOB, forKey: K.dateOfBirth)
-        d.set(Self.years(from: resolvedDOB, to: Date()), forKey: K.legacyAge)
+        if readable ?? Self.readable {
+            d.set(resolvedDOB, forKey: K.dateOfBirth)
+            d.set(Self.years(from: resolvedDOB, to: Date()), forKey: K.legacyAge)
+        }
         sex = d.string(forKey: K.sex) ?? "male"
         weightKg = d.object(forKey: K.weight) as? Double ?? 75
         heightCm = d.object(forKey: K.height) as? Double ?? 178
@@ -137,6 +152,27 @@ final class ProfileStore: ObservableObject {
         stepsManualCoefficient = max(0, d.object(forKey: K.stepsManualCoeff) as? Double ?? 0)
         stepsHasBankedMotion = d.object(forKey: K.stepsHasMotion) as? Bool ?? false
         avatarImageData = d.data(forKey: K.avatar)
+    }
+
+    /// Reconcile late-arriving saved values with the live profile before taking a scoring snapshot.
+    /// Missing keys never reset an in-memory value. The last automatic calibration is diagnostic only.
+    func refreshScoringInputs() {
+        if let dob = d.object(forKey: K.dateOfBirth) as? Date {
+            if dob != dateOfBirth { dateOfBirth = dob }
+        } else if let years = d.object(forKey: K.legacyAge) as? Int, years != age {
+            dateOfBirth = Self.dateOfBirth(forAge: years)
+        }
+        if let v = d.string(forKey: K.sex), v != sex { sex = v }
+        if let v = d.object(forKey: K.weight) as? Double, v != weightKg { weightKg = v }
+        if let v = d.object(forKey: K.height) as? Double, v != heightCm { heightCm = v }
+        if let v = d.object(forKey: K.waist) as? Double, v != waistCm { waistCm = v }
+        if let v = d.object(forKey: K.hrMax) as? Int, v != hrMaxOverride { hrMaxOverride = v }
+        if let v = d.string(forKey: K.hrZoneThresholds) {
+            let zones = v.split(separator: ",").compactMap { Int($0) }
+            if Self.validZoneThresholds(zones), zones != hrZoneThresholds { hrZoneThresholds = zones }
+        }
+        if let v = d.object(forKey: K.stepScale) as? Double, Self.stepScaleRange.contains(v),
+           v != stepTicksPerStep { stepTicksPerStep = v }
     }
 
     // MARK: - Profile picture
