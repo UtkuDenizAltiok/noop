@@ -10,6 +10,7 @@ import WhoopProtocol
 let usage = """
 usage: night-lab <noop-backup.sqlite> [--nights] [--paced "yyyy-MM-dd HH:mm,minutes,pace"]...
        night-lab --demo [--count N] [--nights]
+       night-lab --benchmark-breaths < peak-times-ms.json
 """
 let args = Array(CommandLine.arguments.dropFirst())
 func value(after flag: String) -> String? {
@@ -41,16 +42,17 @@ enum Backup {
         }
         func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "''") + "'" }
 
-        struct Row { let dev: String; let start: Int; let end: Int; let stages: String?; let hrv: Double?; let rhr: Int? }
+        struct Row { let dev: String; let start: Int; let end: Int; let stages: String?; let hrv: Double?; let rhr: Int?; let edited: Bool }
         var all: [Row] = []
         rows("""
-            SELECT deviceId, startTs, endTs, stagesJSON, avgHrv, restingHr FROM sleepSession
-            WHERE endTs - startTs >= 10800 ORDER BY startTs
+            SELECT deviceId, COALESCE(startTsAdjusted, startTs), endTs, stagesJSON, avgHrv, restingHr, userEdited FROM sleepSession
+            WHERE endTs - COALESCE(startTsAdjusted, startTs) >= 10800 ORDER BY 2
             """) {
             all.append(Row(dev: text($0, 0) ?? "", start: Int(sqlite3_column_int64($0, 1)), end: Int(sqlite3_column_int64($0, 2)),
                            stages: text($0, 3),
                            hrv: sqlite3_column_type($0, 4) == SQLITE_NULL ? nil : sqlite3_column_double($0, 4),
-                           rhr: sqlite3_column_type($0, 5) == SQLITE_NULL ? nil : Int(sqlite3_column_int64($0, 5))))
+                           rhr: sqlite3_column_type($0, 5) == SQLITE_NULL ? nil : Int(sqlite3_column_int64($0, 5)),
+                           edited: sqlite3_column_int($0, 6) != 0))
         }
         // NOOP's own detected nights live under "<device>-noop"; an imported vendor night under the device id.
         let computed = all.filter { $0.dev.hasSuffix("-noop") }
@@ -60,22 +62,34 @@ enum Backup {
         rows("SELECT day, numericValue FROM journal WHERE question = 'Check-in: rested (1-5)' AND numericValue IS NOT NULL") {
             if let d = text($0, 0) { rested[d] = sqlite3_column_double($0, 1) }
         }
-        var deviceNames: [String: String] = [:]
-        rows("SELECT id, brand || ' ' || model FROM pairedDevice") { if let i = text($0, 0) { deviceNames[i] = text($0, 1) } }
+        var devices: [String: (model: String?, brand: String?)] = [:]
+        rows("SELECT id, model, brand FROM pairedDevice") {
+            if let id = text($0, 0) { devices[id] = (text($0, 1), text($0, 2)) }
+        }
 
         let dayFmt = DateFormatter(); dayFmt.dateFormat = "yyyy-MM-dd"
         let labelFmt = DateFormatter(); labelFmt.dateFormat = "MM-dd HH:mm"
         var nights: [Night] = []
         for s in sessions {
             let base = s.dev.hasSuffix("-noop") ? String(s.dev.dropLast(5)) : s.dev
-            var whoop5 = false
-            rows("SELECT 1 FROM rrInterval WHERE deviceId = \(q(base)) AND srcChannel IN (5, 6, 7) LIMIT 1") { _ in whoop5 = true }
-            // The app's scoring read for a WHOOP 5: history (5) and standard (7) beats, none flagged suspect.
-            let channel = whoop5 ? "AND srcChannel IN (5, 7)" : ""
+            var tagged = false
+            rows("SELECT 1 FROM rrInterval WHERE deviceId = \(q(base)) AND srcChannel IN (5, 6, 7) LIMIT 1") { _ in tagged = true }
+            let whoop5 = Whoop5RR.usesCanonicalSource(model: devices[base]?.model, brand: devices[base]?.brand,
+                                                      hasTaggedIntervals: tagged)
+            // Mirror WhoopStore.rrIntervals for the session. History and standard BLE often carry the
+            // same beats at slightly different times. Combining them can double the apparent coverage.
+            let eligible = """
+                deviceId = \(q(base)) AND ts BETWEEN \(s.start) AND \(s.end)
+                AND (tsSuspect IS NULL OR tsSuspect <> 1)
+                """
+            let channel = whoop5 ? """
+                AND srcChannel = (SELECT MIN(srcChannel) FROM rrInterval
+                                  WHERE \(eligible) AND srcChannel IN (5, 7))
+                """ : ""
             var rr: [RRInterval] = [], hr: [HRSample] = []
             rows("""
-                SELECT ts, rrMs FROM rrInterval WHERE deviceId = \(q(base)) AND ts >= \(s.start) AND ts <= \(s.end)
-                \(channel) AND (tsSuspect IS NULL OR tsSuspect <> 1) ORDER BY ts, ord, seq
+                SELECT ts, rrMs FROM rrInterval WHERE \(eligible) \(channel)
+                ORDER BY ts, ord, rrMs, seq
                 """) { rr.append(RRInterval(ts: Int(sqlite3_column_int64($0, 0)), rrMs: Int(sqlite3_column_int64($0, 1)))) }
             rows("SELECT ts, bpm FROM hrSample WHERE deviceId = \(q(base)) AND ts >= \(s.start) AND ts <= \(s.end) ORDER BY ts") {
                 hr.append(HRSample(ts: Int(sqlite3_column_int64($0, 0)), bpm: Int(sqlite3_column_int64($0, 1))))
@@ -86,6 +100,7 @@ enum Backup {
             var n = Night(label: labelFmt.string(from: Date(timeIntervalSince1970: TimeInterval(s.start))),
                           start: s.start, end: s.end, stages: stages, rr: rr, hr: hr)
             n.rested = rested[dayFmt.string(from: endDate)]
+            n.edited = s.edited
             n.storedHRV = s.hrv
             n.storedRHR = s.rhr
             // A reference: another device's unlabelled beats (a chest strap over standard Bluetooth heart rate)
@@ -104,12 +119,16 @@ enum Backup {
                     n.refHR.append(HRSample(ts: Int(sqlite3_column_int64($0, 0)), bpm: Int(sqlite3_column_int64($0, 1))))
                 }
                 if n.refHR.isEmpty { n.refHR = Methods.hrFromBeats(n.refRR) }
-                n.refName = deviceNames[d] ?? "another device"
+                n.refName = devices[d].map { [$0.brand, $0.model].compactMap { $0 }.joined(separator: " ") } ?? "another device"
             }
             nights.append(n)
         }
         sqlite3_close(db)
-        let note = "\(nights.count) nights of 3 h or more from \(computed.isEmpty ? "the backup's sessions" : "NOOP's own detected sessions")"
+        var note = "\(nights.count) nights of 3 h or more from \(computed.isEmpty ? "the backup's sessions" : "NOOP's own detected sessions")"
+        let edits = sessions.filter(\.edited).count
+        if edits > 0 {
+            note += "\nEdited sessions: \(edits). Replayed with corrected times. Stored HRV and resting HR may predate edits."
+        }
         return (nights, note)
     }
 }
@@ -155,6 +174,15 @@ func table(_ title: String, _ methods: [Method], strap: [[String: Double]], ref:
     for m in methods { print("    \(pad(m.name, 13)) \(m.what)") }
 }
 
+if args == ["--benchmark-breaths"] {
+    do { try BreathBenchmark.run() }
+    catch {
+        FileHandle.standardError.write(Data("Expected arrays of peak times in milliseconds.\n".utf8))
+        exit(2)
+    }
+    exit(0)
+}
+
 let demo = args.contains("--demo")
 let loaded: (nights: [Night], note: String)
 var pacedSessions: [PacedSession] = []
@@ -180,7 +208,7 @@ guard !nights.isEmpty else {
 }
 
 var strap: [Side] = [], ref: [Side?] = [], cover: [Double] = [], wake: [Double] = [], gapFree: [Double] = []
-var appMatches = 0, appCompared = 0, rhrMatches = 0, rhrCompared = 0
+
 for n in nights {
     var s = Side()
     s.hrv = Methods.hrvValues(n.rr, n); s.rhr = Methods.rhrValues(n.hr, n); s.br = Methods.breathingValues(n.rr, n)
@@ -194,8 +222,6 @@ for n in nights {
     if let gf = Methods.gapFreeShare(n.rr, n) { gapFree.append(gf) }
     let awake = n.stages.filter { !Stages.isSleep($0.stage) }.reduce(0) { $0 + $1.end - $1.start }
     wake.append(Double(awake) / Double(max(1, n.end - n.start)))
-    if let stored = n.storedHRV, let mine = s.hrv["app"] { appCompared += 1; if abs(stored - mine) < 0.05 { appMatches += 1 } }
-    if let stored = n.storedRHR, let mine = s.rhr["app"] { rhrCompared += 1; if Int(mine) == stored { rhrMatches += 1 } }
 }
 
 let refNights = ref.compactMap { $0 }.count
@@ -206,9 +232,31 @@ print("Coverage of the night by clean strap beats: median \(f(median(cover).map 
 print("Chest-strap reference on \(refNights) of \(nights.count) nights"
       + (refNights > 0 ? " (\(Set(nights.compactMap(\.refName)).joined(separator: ", ")))" : "")
       + "; morning check-ins (rested) on \(restedNights).")
-if appCompared > 0 {
-    print("Replay check: the app's HRV recomputed equals the stored value on \(appMatches)/\(appCompared) nights, "
-          + "resting HR on \(rhrMatches)/\(rhrCompared). (A difference means the app read other beats or edited times.)")
+// Measure against every stored value. A missing replay is a failed match too. Edited sessions
+// are shown separately because the saved heart readings may still refer to the detected window.
+func replayMatches(_ indices: [Int]) -> String {
+    func matches(_ results: [Bool]) -> String {
+        results.isEmpty ? "no stored values" : "\(results.filter { $0 }.count)/\(results.count)"
+    }
+    let hrv = indices.compactMap { i in
+        nights[i].storedHRV.map { stored in
+            strap[i].hrv["app"].map { abs(stored - $0) < 0.05 } ?? false
+        }
+    }
+    let rhr = indices.compactMap { i in
+        nights[i].storedRHR.map { stored in
+            strap[i].rhr["app"].map { Int($0) == stored } ?? false
+        }
+    }
+    return "HRV \(matches(hrv)), resting HR \(matches(rhr))"
+}
+if !demo {
+    print("Replay matches against stored nights (missing replays count as mismatches): \(replayMatches(Array(nights.indices))).")
+    let edited = nights.indices.filter { nights[$0].edited }
+    if !edited.isEmpty {
+        print("  Unedited: \(replayMatches(nights.indices.filter { !nights[$0].edited }))")
+        print("  Edited: \(replayMatches(edited))")
+    }
 }
 print("Mirror checks: beat cleaning identical to the app's on \(Clean.checked - Clean.mismatches)/\(Clean.checked) windows; "
       + "breathing estimator identical to the app's on \(Breathing.checked - Breathing.mismatches)/\(Breathing.checked) calls.")

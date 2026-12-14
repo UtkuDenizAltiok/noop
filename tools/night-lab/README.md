@@ -16,7 +16,9 @@ run prints the result:
 
 ```bash
 # Synthetic nights with a known truth: a self-test, no personal data
-bash dist/tools/night-lab/run.sh --demo [--count 28] [--nights]
+bash dist/tools/night-lab/run.sh --demo --count 28
+# Regression tests using the freshly built executable and temporary SQLite fixtures
+python3.12 -I dist/tools/night-lab/test_replay.py
 
 # The wearer's nights: unpack the developer file with lab.py first, then point the lab at its database
 python3.12 -I dist/tools/lab.py dist/private/inbox/noop-lab-….zip
@@ -30,7 +32,8 @@ The database path comes first. `--paced` can be repeated.
 
 - It builds in `~/Library/Caches/noop-handbook/night-lab` against `~/Developer/noop/app`; set `NOOP_APP` to use
   another checkout.
-- It reads the database read-only.
+- It reads a self-contained database read-only. For a database copied with a write-ahead log, use SQLite
+  `.backup` on a private working copy first. An immutable connection cannot see an outstanding WAL.
 - `--nights` adds one line per night.
 
 **Privacy.** A real run's output describes the owner's nights. It stays on the Mac. Only aggregates may go into
@@ -38,8 +41,15 @@ the handbook ([Workflow](../../WORKFLOW.md) → Privacy).
 
 ## What it reads
 
-- **Nights:** NOOP's own detected sessions of 3 hours or more (`<device>-noop`), with NOOP's stages.
-- **Strap beats:** read exactly as the app scores a WHOOP 5: channels 5 and 7, nothing flagged suspect.
+- **Nights** use the corrected start if present, with a minimum duration of three hours after correction.
+  Computed sessions (`<device>-noop`) have priority. An edit can change the times and stages while leaving
+  the saved heart measurements untouched. Compare edited and unedited nights separately. A missing replay
+  counts as a mismatch whenever the session has a stored result. HRV matches within 0.05 ms, resting HR
+  to the same whole beat per minute.
+- **WHOOP 5 beats** use a single source per session, as in the app's `WhoopStore.rrIntervals` priority order.
+  Use history (5) if present, otherwise standard Bluetooth (7). Suspect rows cannot win that decision.
+  The lab requests one session at a time. The app can request a wider window and may choose a different
+  source when history is partial. Paced experiments use their own selection below.
 - **Strap heart rate:** the strap's `hrSample` rows.
 - **Check-ins:** the morning "rested" answer (`Check-in: rested (1-5)`), matched to the night that ends that day.
 - **The reference:** used whenever another device's unlabelled beats cover at least half the night. That is a
@@ -103,6 +113,11 @@ This is the standard controlled-breathing test for a breathing rate estimated fr
 
 ## Findings
 
+### 14 Dec 2026
+
+Fixed overlapping sources and made missing replays visible. The [measurement review](../../audits/whoop5-2026-12-14/README.md)
+covers the checks, the sleep-edit issue, and why the synthetic results have not changed the scoring formulas.
+
 ### 30 Nov 2026
 
 - **The breathing rate sits on a ladder (structural, read in the code).**
@@ -149,3 +164,29 @@ The demo's physiology and fault model are assumptions. Its numbers test the lab,
 5. The strap narrates its own SpO₂ computations in its console ("SIGPROC: generated a valid SPO2 during sleep").
    If the R18 byte-82 candidate changes right after those events, in a developer file whose strap log covers the
    same night, that is evidence it is the strap's own SpO₂ output. Build the check when such a file exists.
+
+## Independent breathing reference
+
+Use the [PhysioNet BIDMC PPG and Respiration Dataset v1.0.0](https://physionet.org/content/bidmc/1.0.0/)
+(Pimentel, Johnson, Charlton and Clifton, Open Data Commons Attribution License 1.0).
+See [Pimentel et al., IEEE Transactions on Biomedical Engineering](https://doi.org/10.1109/TBME.2016.2613124)
+and [Pollard et al., PhysioNet](https://doi.org/10.1038/s44360-026-00096-z). Keep data outside Git.
+
+From the app folder, after the demo build above:
+
+```bash
+python3.12 -I dist/tools/night-lab/test_breaths.py
+mkdir -p ../datasets/bidmc-1.0.0
+curl -fL https://physionet.org/files/bidmc/1.0.0/bidmc_data.mat -o ../datasets/bidmc-1.0.0/bidmc_data.mat
+uv run --no-project --python 3.12 --with scipy==1.18.1 --with wfdb==6.3.0 python dist/tools/night-lab/bidmc.py ../datasets/bidmc-1.0.0/bidmc_data.mat
+```
+
+The Python reader checks the file hash. It detects ECG peaks with XQRS and optical pulse peaks separately
+using a fixed 0.5–5 Hz bandpass and prominence rule. Only peak times go to the Swift executable. It runs the
+shipped estimator and three lab variants without access to the labels. Two people independently marked
+breaths on the impedance signal. Their mean breath count divided by eight minutes is the reference.
+
+Report how often each method returns an estimate, then compare errors on the same recordings. Count each
+recording once, with a paired bootstrap by recording. Include the full cohort and the subset where the
+reference falls in the app's output range. These short hospital recordings test failure modes and sensitivity
+to the source of beat intervals. They cannot establish accuracy during sleep on a WHOOP 5.0.

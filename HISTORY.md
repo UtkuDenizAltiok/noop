@@ -1,5 +1,21 @@
 # History
 
+- **14 Dec — iPhone step calibration and measurement review.** `main` advanced to `632ca8e7b`.
+  Motion & Fitness guidance, one permission request on explicit action, no overlapping runs and calibration
+  bounded by the active strap’s latest nonfuture sample. No change to Android’s manual calibration.
+  Five calibration tests passed after the new tests failed on deliberately broken behaviour. The simulator
+  preview exercised four injected access states. A physical phone permission dialog and strap were not tested.
+  `verify.sh` passed (WhoopStore 646, StrandAnalytics 2187, StrandImport 327 with one skip, governance 127,
+  Mac 2493 with two skips, iOS simulator). The iPhone Release build also passed. GitHub declined to start
+  the testing workflow (HTTP 422). The documented fallback replaced only the iPhone file on the existing
+  release. Download checked byte-for-byte, HTTP 200, German permission text present, widget retained,
+  SHA-256 `08940f775e4126aeaaf95ade9a9fa95e91599e2bc2d027580b87a8b6e8ecb9cf`. The other four hashes
+  and the source tag remain from 27 Nov. Previous files saved under the handbook cache in
+  `steps-dec14/previous`.
+  The [measurement review](audits/whoop5-2026-12-14/README.md) records the developer report repairs,
+  sleep-edit issue, 31-person sleep replay and 53-recording breathing benchmark. Eight lab tests passed.
+  No change to heart or breathing formulas, sleep detection or score weights.
+
 - **5 Dec — The signing ran out on day 7, nothing was lost; the owner's cases and two decisions:**
   - **What happened:** the free AltStore signing ran out on the evening of 4 Dec ("not available" on tapping). NOOP
     was still started in the background on 5 Dec (cause not identified) and re-offloaded the strap's whole history in
@@ -151,7 +167,7 @@
   `fix/wind-down-one-sleep-need`, fork `testing-stack-next`) consolidated into one verified bundle
   (`~/Library/Caches/noop-handbook/retired/noop-retired-refs-2026-11-14.bundle`, 99 refs); folder
   `~/Developer/noop-hrwarn` added for `feat/high-hr-warning`; State rewritten short (old page in the
-  [archive](archive/state-until-2026-11-14.md)); Simple mode split into a current page and a
+  private archive); Simple mode split into a current page and a
   [diary](features/simple-mode-diary.md).
 - **12 Nov — chat 4: architect review, two workers, phone build:** Fable 5.2 audited the whole Simple mode diff
   (F15–F18), set the roadmap, designed the [high heart rate warning](features/high-hr-warning.md); Opus 5.5 worker

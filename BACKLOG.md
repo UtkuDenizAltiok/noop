@@ -5,12 +5,19 @@ real days and strap logs found every bug that mattered, so each item is checked 
 work starts, and the measurement comes first. Each item becomes ONE small PR. Lower usage means the same work done
 cheaper, never less work (`RULES.md`, 28 Sep).
 
+## Measurement priorities from 14 December
+
+See the [measurement review](audits/whoop5-2026-12-14/README.md) for reproducible results and tests.
+The iPhone step update shipped. Make corrected sleep times and partial sync consistent across each
+night's readings and score. Resolve older step totals and simplify the nap and sleep questions.
+Keep the scoring weights until independent tests show an improvement. Current order lives in [State](STATE.md).
+
 ## Next, from Utku's 27 Nov feedback (chats 10 and 11)
 
 No data from Utku until he offers it (Rules, 27 Nov): each item is decided from public evidence (PSG datasets in
 `~/datasets/`, `Tools/SleepPSG`) and checked on his developer file only later.
 
-**Step counting (28 Nov): the analysis and the ordered plan live in [Steps](features/steps.md); do it first.**
+**Step counting (28 Nov)** is tracked in [Steps](features/steps.md). See State for current priorities.
 
 Done in chat 11 (details in [Simple mode → Chat 11](features/simple-mode.md)): wake inside the night and the final
 awakening (`applyWakeRescoring`), S11's regularity half (the Sleep Regularity Index), REM measured (no change).
@@ -92,7 +99,8 @@ read 30 Nov). The lab now carries the published definitions as `last5SWS`.
    - *The gaps:* it also drops every 5-minute window holding a gap in the beats.
    - *Candidates:* sub-sample peak timing (`+fine`) and gap-tolerant windows (`+gaps`); both together beat the
      shipped estimator in the demo.
-   - *Before shipping (both platforms):* confirm with the paced-breathing check on the wearer's own strap (NOOP's
+   - *14 Dec:* the combined candidate did not lower mean absolute error on BIDMC. Keep it in the lab.
+     Investigate the low bias against independent breathing references. A complementary check is paced breathing (NOOP's
      Breathe tab, Presence Mid, 12.5 per minute; [night lab](tools/night-lab/README.md)). It needs no device
      beyond the WHOOP 5.0.
 2. **HRV includes awake windows:** test the `sleep`, `sleep30` and `combined` variants on the developer file and

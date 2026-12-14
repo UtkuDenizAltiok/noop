@@ -43,25 +43,21 @@ done in the session after his two weeks of wear, with verification. **This page 
 
 ## Gaps found, and the decided order of work
 
-1. **Permission and the honest note (drafted, NOT verified):** the automatic daily run never asks iOS for Motion &
-   Fitness access (only "Calibrate now" does, through the first read), so a wearer who never taps it gets nothing
-   while the switch says on; a first tap can be cut short while iOS's question is up; and after a "Don't Allow" the
-   row says "Not enough yet … two hours of walking", blaming the wrong thing (Engineering rule 8 applied to a
-   screen). **The draft:** branch `fix/step-calibration-permission` `e2552574` (on `main` 13.0.0): `StepCalibration.
-   PhoneAccess` and `note(access:hasResult:lastRunFound:)`; "Calibrate now" asks with one small read and waits up to
-   30 s for the answer before pairing; the row says "Tap Calibrate now once …" before permission and where to switch
-   it on after a no; two new strings in nine locales; `testTheNoteNamesTheRealReason`. **To finish:** `xcodegen
-   generate` (and `git checkout -- StrandiOS/Resources/Info.plist`), build both Apple targets, run
-   `StepCalibrationTests` and see the new test fail with `note` broken (the 28 Nov break run did not compile only
-   because the project was stale), `verify.sh` all steps passed, a simulator look at the Settings row in the three
-   states (no permission asked, denied, allowed), then ship as "just update". No Android change (Android keeps the
-   manual divisor).
-2. **Pair only windows the strap has already synced:** skip any window that ends after the active strap's newest
-   stored step sample (read it once per run), so a partly synced hour can never enter the median. Small; a pure
-   helper and a test (a window past the newest sample is skipped).
-3. **Check how a divisor change reaches old days:** the re-score covers the analysis window; confirm whether daily
-   steps older than that window are stored with the previous divisor. If they are, re-score the stored history once
-   when the divisor moves by ≥ 2 %, so one history never mixes divisors (Engineering rule 3: one fact, one number).
+1. **Motion & Fitness on iPhone** (14 Dec iPhone update, based on the November draft). The row explains
+   when to tap Calibrate now, how to restore permission and when a step counter is unavailable. A failed
+   comparison can mean missing history or inconsistent counts, so the row no longer claims too little walking.
+   A manual request reads a short interval first. Opening the app during the prompt cannot start a second run.
+   Automatic runs still require existing access. No Android change, as Android keeps manual calibration.
+2. **Limit pairing to the active strap's sync progress** (same update). Read its last sample through now
+   once. Only compare quarters ending by that timestamp. Use that same device for every pair, with no fallback
+   to another counter. A missing sample history does not start the 20-hour wait. This check covers a missing
+   tail. It cannot prove there are no gaps inside the history. Test the latter before changing any thresholds.
+3. **Older days can keep the earlier factor** (14 Dec, code trace). A change of 0.02 in the divisor is an
+   absolute change, not always 2%. `StepCalibration.runIfDue` calls `IntelligenceEngine.analyzeRecent()`
+   with a 21-day default. Only days in the pass reach `persistComputedScores`. A workout read uses the current
+   factor. Reproduce the mismatch with at least 22 synthetic days, including one missing raw samples. Test
+   an isolated update of computed steps with no changes to imported values, sleep, workouts, or other scores.
+   Avoid reprocessing the whole physiological history for a step-only change.
 4. **With the owner's developer file (after his two weeks):** read the stored windows (`steps.phoneCalibration.
    windows`) and `ticksPerStepInUse` with `tools/lab.py`: how many windows qualified, their ratios and spread, how
    many look like partial carries, walking vs running windows, and the strap's daily steps against the phone's on
@@ -96,9 +92,8 @@ the phone, compare the strap's daily steps under (a) the median and (b) a trimme
 quarter of windows on each side, then total ticks ÷ total phone steps) against the phone's own count. Change the
 rule only if (b) is closer (Engineering rule 2); otherwise it stays.
 
-## What to tell the owner now (13.0.0 behaviour)
+## Using the 14 Dec iPhone update
 
-Tap "Calibrate now" once and choose "Allow" when iOS asks; leave the switch on. A first "Not enough yet" can be
-ignored: the next day's automatic run calibrates once there are about two hours of walking with the phone in a
-pocket in the last week. Walks without the phone still count fully from the strap. If he chose "Don't Allow", the
-row wrongly says "Not enough yet": switch NOOP on in iPhone Settings → Privacy & Security → Motion & Fitness.
+Install over the current app. In Settings, leave “Calibrate steps with my iPhone” on. If prompted by the
+row, tap “Calibrate now” and grant Motion & Fitness access. If access was previously denied, the row points
+to the iPhone privacy settings. The strap remains the daily source even when permission is denied.

@@ -107,6 +107,22 @@ def verdict(values, decimals=0):
     return f"{'up' if delta > 0 else 'down'} {amount} (bar {bar:.1f}, r {rho:.2f})"
 
 
+def night_intervals(db, device, start, end):
+    """Read one strap. WHOOP 5 history wins over standard BLE for the entire session, as in Reads.swift."""
+    registry = db.execute("SELECT model, brand FROM pairedDevice WHERE id = ?", (device,)).fetchone()
+    model, brand = ((v or "").lower() for v in (registry or ("", "")))
+    tagged = db.execute("SELECT 1 FROM rrInterval WHERE deviceId = ? AND srcChannel IN (5, 6, 7) LIMIT 1",
+                        (device,)).fetchone()
+    whoop5 = brand in ("", "whoop") and model not in ("4.0", "whoop 4.0") and (
+        tagged or model in ("5.0", "5.0 mg", "whoop 5.0", "whoop 5.0 / mg", "mg", "whoop5"))
+    where = "deviceId = :id AND ts BETWEEN :a AND :b AND (tsSuspect IS NULL OR tsSuspect <> 1)"
+    choice = (f"AND srcChannel = (SELECT MIN(srcChannel) FROM rrInterval WHERE {where} AND srcChannel IN (5, 7))"
+              if whoop5 else "")
+    return [row[0] for row in db.execute(
+        f"SELECT rrMs FROM rrInterval WHERE {where} {choice} ORDER BY ts, ord, rrMs, seq",
+        {"id": device, "a": start, "b": end})]
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not args:
@@ -233,17 +249,19 @@ def main():
     # R-R cleaning for this report only: 300-2000 ms, and a beat differing by more than 20 % from the one before
     # is flagged (the common successive-difference rule). NOOP's own cleaning may differ; compare, do not assume.
     if sessions and "hrSample" in t and "rrInterval" in t:
-        nights = db.execute(f'SELECT startTs, endTs, startTsAdjusted, avgHrv, restingHr FROM "{sessions}" '
+        nights = db.execute(f'SELECT deviceId, startTs, endTs, startTsAdjusted, avgHrv, restingHr FROM "{sessions}" '
                             f'WHERE endTs - COALESCE(startTsAdjusted, startTs) >= 10800 ORDER BY endTs DESC LIMIT 30').fetchall()
         print(f"\n== raw streams, last {len(nights)} nights of 3 h or more")
         print("  night (end)        HR cover  HR gap  R-R n    R-R flagged  RMSSD(clean)  stored HRV  SpO2 n  resp n  skin n")
-        for start, end, adj, stored_hrv, stored_rhr in nights:
-            a = adj or start
-            minutes = max(1, (end - a) // 60)
-            hr = [r[0] for r in db.execute("SELECT ts FROM hrSample WHERE ts BETWEEN ? AND ? ORDER BY ts", (a, end))]
+        for owner, start, end, adj, stored_hrv, stored_rhr in nights:
+            device = owner.removesuffix("-noop")
+            a = adj if adj is not None else start
+            minutes = max(1, (end - a + 59) // 60)
+            hr = [r[0] for r in db.execute("SELECT ts FROM hrSample WHERE deviceId = ? AND ts >= ? AND ts < ? ORDER BY ts",
+                                          (device, a, end))]
             covered = len({(ts - a) // 60 for ts in hr})
             gaps = [b - x for x, b in zip([a] + hr, hr + [end])]
-            rr = [r[0] for r in db.execute("SELECT rrMs FROM rrInterval WHERE ts BETWEEN ? AND ? ORDER BY ts, ord", (a, end))]
+            rr = night_intervals(db, device, a, end)
             clean, flagged, prev = [], 0, None
             for v in rr:
                 ok = 300 <= v <= 2000 and (prev is None or abs(v - prev) <= 0.2 * prev)
@@ -254,7 +272,8 @@ def main():
                 prev = v
             diffs = [b - x for x, b in zip(clean, clean[1:])]
             rmssd = math.sqrt(sum(d * d for d in diffs) / len(diffs)) if len(diffs) > 10 else None
-            counts = [db.execute(f"SELECT COUNT(*) FROM {tb} WHERE ts BETWEEN ? AND ?", (a, end)).fetchone()[0]
+            counts = [db.execute(f"SELECT COUNT(*) FROM {tb} WHERE deviceId = ? AND ts BETWEEN ? AND ?",
+                                 (device, a, end)).fetchone()[0]
                       if tb in t else 0 for tb in ("spo2Sample", "respSample", "skinTempSample")]
             from datetime import datetime
             when = datetime.fromtimestamp(end).strftime("%Y-%m-%d %H:%M")

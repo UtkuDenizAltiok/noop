@@ -21,6 +21,7 @@ struct Night {
     var refHR: [HRSample] = []
     var refName: String? = nil
     var rested: Double? = nil
+    var edited = false
     var storedHRV: Double? = nil
     var storedRHR: Int? = nil
     /// Demo only: the breathing rate the synthetic night was generated with (per minute), asleep and in deep sleep.

@@ -1,49 +1,35 @@
 # State
 
-Updated **5 Dec 2026**. Current facts and unfinished work only; finished work is in [History](HISTORY.md).
+Updated **14 Dec 2026**. Current facts and unfinished work only; finished work is in [History](HISTORY.md).
 
 ## Now
 
-**NOOP 13.0.0 is the owner's own project and his fresh-start build.** On 27 Nov 2026 Utku made NOOP independent of
-the original repository (Rules → Settled decisions), asked for the whole project to be cleaned up for any future
-agent, and starts wearing his WHOOP 5.0 with a fresh install of 13.0.0 for about two weeks without prompting.
-When he returns he may use a different AI; everything needed is in this handbook.
+NOOP 13 is independent. The public [iPhone update](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)
+is 13.0.0 (440), built from `main` at `632ca8e7b` on 14 Dec. Install over the existing app.
 
-- **The final build:** `main` `d0b8954e` (release commit "NOOP 13.0.0, its own project"), `verify.sh` all steps
-  passed (Mac tests 2491, 2 skipped, 0 failures; StrandAnalytics 2187; iOS build), Android CI 46035735555 success,
-  Release iPhone build 13.0.0 (440) passed locally. GitHub "Testing build (fork)" run **46037328950** from `main`.
-  **Release checked** (27 Nov): target `d0b8954e`, five files all v13.0.0 (`NOOP-ios-unsigned-v13.0.0.ipa` HTTP 200,
-  sha256 `473cf455…`), the German strings inside. This is the build the owner installs for his fresh start.
+- The iPhone file was built locally, uploaded and downloaded again. SHA-256 starts with `08940f775e4126ae`.
+  The four other files and the tag still point to `d0b8954e`. This is intentional. See History.
+- **Build service** returned HTTP 422 (Actions disabled) despite reporting the workflow active and repository
+  permissions enabled. No remote run started. Check whether it works before the next release or Android test.
+  The iPhone update has already shipped. Do not redispatch it just to align the tag.
+- The [measurement review](audits/whoop5-2026-12-14/README.md) records new evidence on sleep edits,
+  heartbeats, public sleep recordings and the BIDMC breathing benchmark. No physiological scoring formula was changed.
 - **What 13.0.0 holds beyond 12.0.0:** Simple mode v6 (steps 1–7), the high heart rate warning, the developer loop
   (morning check-in, developer export), the sleep onset and the wake rescoring (PSG-measured), "fell asleep / woke",
   the nap questions, one sleep need (own or automatic by age), the Sleep Regularity Index in Rest, the week's WHO
   minutes from heart rate, the iPhone step calibration, F17, F12, and every fix listed in History since September.
-- **Install:** a fresh start (delete NOOP, install the `.ipa` from the release with AltStore, set up, no backup
-  restored). Later builds are "just update".
-- **What the owner was asked to collect for the session after the two weeks (28 Nov):** the developer file at the end
-  (Test Centre → Developer export → "Make the developer file", made in a morning after the check-in with the strap
-  synced, AirDropped into `noop-private-utku/inbox/`); the **morning check-in switched on** on that screen (off by
-  default) and answered each morning, with "Wrong" when the sleep times are off; a strap log saved on any day
-  something looks wrong (the file's own log covers only about the last day); optionally a short note of unusual days
-  (illness, alcohol, travel, very late nights, hard training, days without the strap). Apple Health and WHOOP exports
-  were not asked for.
-- **5 Dec: the free AltStore signing ran out on day 7 and was renewed; nothing was lost.** From the evening of 4 Dec
-  tapping NOOP or AltStore said "not available". The data stayed in NOOP's container; NOOP was still started in the
-  background on 5 Dec (cause not identified) and re-offloaded the strap's history in one burst, heart rate complete
-  through the gap. The owner reinstalled AltStore from AltServer with the same Apple ID and tapped Refresh All
-  (Workflow → Builds). A verified copy of the database from before the renewal, the strap logs and his notes of 5 Dec
-  (nap questions, steps, the night shown before its data arrived) are in the private folder. The next renewal is due
-  by 11 Dec.
+- The December database has been checked locally. It is not a full developer export. The archive marked
+  sim-demo is synthetic. Use a new developer file only when offered.
 
 ### Open work, in order
 
-0. **Step counting first (Utku, 28 Nov: "the AI should consider this step counting" in the session after his two
-   weeks).** Follow [Steps](features/steps.md) → "Gaps found" in order: (1) finish and verify the drafted
-   permission/honest-note change on branch `fix/step-calibration-permission` `e2552574` (not verified) and ship it as
-   "just update"; (2) pair only windows the strap has synced; (3) check how a divisor change reaches old days; (4)
-   decide thresholds only from his developer file's calibration windows, with the pocket-walk test (Steps → "The
-   owner's cases"). Daily steps stay strap-only (confirmed 5 Dec, Rules → Settled decisions).
-1. **The 5 Dec findings** (both platforms where the code exists; each its own verified change):
+0. **Corrected sleep times and heart metrics** (14 Dec). In both implementations of `sleepEditedDaily`,
+   edited sleep fields can coexist with heart metrics from the original interval. See the acceptance test in
+   [the review](audits/whoop5-2026-12-14/README.md). Start with an end-to-end synthetic reproduction.
+1. **Sync, steps and sleep feedback** (separate verified changes):
+   - **Older step counts.** The recent pass defaults to 21 days. Follow [Steps](features/steps.md) item 3.
+     Test the mixed factors before any backfill. Keep daily steps strap-only. Item 4 still needs real
+     calibration windows. Leave the walking thresholds unchanged.
    - **A night shown before its data has arrived.** After about 20 hours in which NOOP could not run, the strap's
      history came in one burst; a re-score in the middle of it showed the first block of a fragmented night as the
      whole night, and the full night replaced it minutes later, after `HISTORY_COMPLETE`. A figure shown as final
@@ -94,21 +80,14 @@ When he returns he may use a different AI; everything needed is in this handbook
 - **The release the owner installs from:** `https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest`
   (bundle `com.noopapp.noop`, "NOOP Staging"; five files: iPhone `.ipa`, Mac `.zip`, two Android `.apk`, the Lift
   Log program template).
-- **Open branch:** `fix/step-calibration-permission` `e2552574` (a draft, not verified; item 0). The app checkout's
-  Xcode project was regenerated on 28 Nov after the move; run `xcodegen generate` whenever `project.yml` or files change.
+- **Calibration update** builds on the November draft `e2552574`. The local branch `codex/step-calibration` is merged into `main` at the same commit.
 - **On the owner's Mac:** `~/Developer/noop/` holds `app/` (main), `handbook/` (this branch; linked as
   `app/dist`), `noop-private-utku/` (his private files, never published; its `README.md` lists them; reached as
-  `handbook/private`), `datasets/` (PhysioNet sleep-accel). Build products and logs: `~/Library/Caches/noop-handbook/`.
+  `handbook/private`), `datasets/` (PhysioNet sleep-accel and BIDMC). Build products and logs: `~/Library/Caches/noop-handbook/`.
   The simulator is "iPhone 18 Pro". Toolchain: Xcode 27.2, XcodeGen, gh, Python 3.12.
 
 ## Next safe action
 
-1. Start procedure ([Sessions](SESSIONS.md)): `bash dist/tools/checkpoint.sh status --net` from `~/Developer/noop/app`.
-   Expect `main` at `47135074` or later (docs after the release commit), the handbook equal to `origin/handbook`,
-   no other worktrees, no job running.
-2. (Done 27 Nov; repeat only if the release changes.) The 13.0.0 release check: `bash dist/tools/release-check.sh <the release's target commit>
-   "Counted from the minutes your heart rate spent at each level during workouts (a workout without its own readings by its average): moderate from %lld bpm, vigorous from %lld bpm, for your maximum of %lld."`
-   must show five files, the `.ipa` at HTTP 200 and the German string. If run 46037328950 failed, rerun "Testing build (fork)" on `main`.
-3. When the owner offers his developer file (from about 11 Dec): read every file in `noop-private-utku/inbox/` (his
-   notes of 5 Dec too), then open work items 0 and 1 and the data questions of item 5. Without a file, open work
-   item 2 (F11). What the owner reports from the phone always comes first.
+Run `bash dist/tools/checkpoint.sh status --net` in the app folder. Expect the mixed release above. Then
+reproduce item 0 on a synthetic night, comparing the original and corrected windows against the saved
+session and daily readings. Keep device measurements private and leave all stored history intact.
