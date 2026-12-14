@@ -36,6 +36,9 @@ struct StepCalibrationSettings: View {
     @EnvironmentObject var profile: ProfileStore
     @EnvironmentObject var intelligence: IntelligenceEngine
     @AppStorage(StepCalibration.enabledKey) private var enabled = true
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var access = StepCalibration.phoneAccess
+    @AppStorage(StepCalibration.resultKey) private var resultData: Data?
     @State private var running = false
     @State private var lastRunFound: Bool?
 
@@ -48,22 +51,27 @@ struct StepCalibrationSettings: View {
                     .foregroundStyle(StrandPalette.textPrimary)
             }
             .tint(StrandPalette.accent)
+            .onChangeCompat(of: scenePhase) { phase in
+                if phase == .active { access = StepCalibration.phoneAccess }
+            }
             if enabled {
                 Text(statusText)
                     .font(StrandFont.footnote)
                     .foregroundStyle(StrandPalette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
-                NoopButton(running ? "Calibrating…" : "Calibrate now", systemImage: "figure.walk", kind: .secondary,
-                           fullWidth: true) { calibrateNow() }
-                    .disabled(running)
+                if access == .allowed || access == .notAsked {
+                    NoopButton(running ? "Calibrating…" : "Calibrate now", systemImage: "figure.walk", kind: .secondary,
+                               fullWidth: true) { calibrateNow() }
+                        .disabled(running)
+                }
             }
             #endif
         }
     }
 
     private var statusText: String {
-        let result = StepCalibration.lastResult
-        switch StepCalibration.note(access: StepCalibration.phoneAccess, hasResult: result != nil,
+        let result = resultData.flatMap { try? JSONDecoder().decode(StepCalibration.Result.self, from: $0) }
+        switch StepCalibration.note(access: access, hasResult: result != nil,
                                     lastRunFound: lastRunFound) {
         case .learned:
             guard let result else { return "" }
@@ -75,8 +83,10 @@ struct StepCalibrationSettings: View {
         case .denied:
             return String(localized: "NOOP may not read your iPhone's steps, so it cannot calibrate. To allow it: iPhone Settings → Privacy & Security → Motion & Fitness → switch NOOP on. Your steps still come from the strap.")
         case .notEnough:
-            return String(localized: "Not enough yet: NOOP needs about two hours of walking with your iPhone in a pocket over the last week, with the strap on. Until then it keeps the divisor below.")
-        case .explain, .unavailable:
+            return String(localized: "No reliable match yet. Sync your strap and try again after a few walks with your iPhone in your pocket. Your step setting stays the same.")
+        case .unavailable:
+            return String(localized: "Your iPhone’s step counter is unavailable. Your daily steps still come from the strap.")
+        case .explain:
             return String(localized: "When you walk with your iPhone in a pocket, NOOP compares the two counts and learns how many strap ticks make one of your steps. Your steps still come from the strap alone, all day, phone or not. It needs Motion & Fitness access.")
         }
     }
@@ -86,6 +96,7 @@ struct StepCalibrationSettings: View {
         Task {
             let result = await StepCalibration.runIfDue(repo: repo, profile: profile, intelligence: intelligence,
                                                         force: true)
+            access = StepCalibration.phoneAccess
             lastRunFound = result != nil
             running = false
         }

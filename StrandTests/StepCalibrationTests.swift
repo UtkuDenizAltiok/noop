@@ -30,19 +30,31 @@ final class StepCalibrationTests: XCTestCase {
         XCTAssertEqual(StepCalibration.windowSeconds, 900)
     }
 
-    /// The Settings note always names the real reason: without Motion & Fitness permission it says how to give it
-    /// (asking once, or where to switch it on after a no) and never blames "not enough walking"; that is said only
-    /// when NOOP could read the phone and still found under two hours of paired walking.
+    /// Permission takes precedence over walking history, even after a previous successful calibration.
     func testTheNoteNamesTheRealReason() {
         typealias Cal = StepCalibration
         XCTAssertEqual(Cal.note(access: .denied, hasResult: false, lastRunFound: false), .denied)
         XCTAssertEqual(Cal.note(access: .denied, hasResult: true, lastRunFound: nil), .denied)
         XCTAssertEqual(Cal.note(access: .notAsked, hasResult: false, lastRunFound: false), .askOnce)
+        XCTAssertEqual(Cal.note(access: .notAsked, hasResult: true, lastRunFound: nil), .askOnce)
         XCTAssertEqual(Cal.note(access: .notAsked, hasResult: false, lastRunFound: nil), .askOnce)
         XCTAssertEqual(Cal.note(access: .allowed, hasResult: false, lastRunFound: false), .notEnough)
         XCTAssertEqual(Cal.note(access: .allowed, hasResult: false, lastRunFound: nil), .explain)
         XCTAssertEqual(Cal.note(access: .allowed, hasResult: true, lastRunFound: false), .learned)
         XCTAssertEqual(Cal.note(access: .unavailable, hasResult: false, lastRunFound: false), .unavailable)
+    }
+
+    func testOnlyQuarterHoursThatEndByTheLastStrapSampleCanCalibrate() {
+        let hour = 1_800_000_000
+        func starts(_ elapsed: Int) -> [Int] {
+            StepCalibration.windowStarts(hour: hour, syncedThrough: hour + elapsed)
+        }
+        XCTAssertEqual(starts(-1), [])
+        XCTAssertEqual(starts(899), [])
+        XCTAssertEqual(starts(900), [hour])
+        XCTAssertEqual(starts(2699), [hour, hour + 900])
+        XCTAssertEqual(starts(3600), [hour, hour + 900, hour + 1800, hour + 2700])
+        XCTAssertEqual(starts(7200), starts(3600))
     }
 
     func testAnImplausibleOrInconsistentSetChangesNothing() {

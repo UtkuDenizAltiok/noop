@@ -1,4 +1,6 @@
 import Foundation
+import StrandAnalytics
+import WhoopStore
 #if os(iOS)
 import CoreMotion
 #endif
@@ -16,7 +18,7 @@ import CoreMotion
 /// counts in 15-minute windows in which BOTH saw real walking (the phone carried, the strap worn), and the median
 /// of the windows' ticks-per-step becomes the divisor. Daily steps still come from the strap alone, all day,
 /// whether the phone is carried or not; days without the phone simply add no windows. Guard rails: at least two
-/// hours of paired walking, a ratio between 0.5 and 3, and windows that agree with each other (spread under half
+/// hours of qualifying windows, a ratio between 0.5 and 3, and windows that agree with each other (spread under half
 /// the median). iOS only: Android keeps the manual divisor.
 enum StepCalibration {
 
@@ -35,7 +37,7 @@ enum StepCalibration {
     static let minPhoneSteps = 500
     /// ...and the strap saw walking in it too: it was worn and counting.
     static let minStrapTicks = 100
-    /// Two hours of paired walking before a divisor is trusted.
+    /// Two hours of qualifying windows before a divisor is trusted.
     static let minWindows = 8
     static let ratioBounds = 0.5...3.0
     /// The windows must agree: the spread between the middle half of their ratios under half the median.
@@ -75,6 +77,11 @@ enum StepCalibration {
                       phoneSteps: used.reduce(0) { $0 + $1.phoneSteps }, at: now)
     }
 
+    /// Freeze the active strap's progress once per run. Later samples may arrive during the phone queries.
+    static func windowStarts(hour: Int, syncedThrough: Int) -> [Int] {
+        stride(from: hour, to: hour + 3600, by: windowSeconds).filter { $0 + windowSeconds <= syncedThrough }
+    }
+
     /// The last stored result, if any.
     static var lastResult: Result? {
         guard let data = UserDefaults.standard.data(forKey: resultKey) else { return nil }
@@ -95,6 +102,9 @@ enum StepCalibration {
     }
 
     #if os(iOS)
+    // A permission prompt can bring the app back to the foreground, triggering the automatic runner.
+    @MainActor private static var running = false
+
     static var phoneAccess: PhoneAccess {
         guard CMPedometer.isStepCountingAvailable() else { return .unavailable }
         switch CMPedometer.authorizationStatus() {
@@ -110,16 +120,15 @@ enum StepCalibration {
     /// Whether iOS lets NOOP read the phone's steps (Motion & Fitness).
     static var phoneStepsAllowed: Bool { phoneAccess == .allowed }
 
-    /// The sentence the Settings row shows under the switch: always the real reason. Permission comes first,
-    /// because without it no amount of walking can calibrate anything; "not enough walking" is said only when
-    /// NOOP could read the phone and still found under two hours of paired walking.
+    /// Losing permission takes precedence over an earlier result. A failed pairing can also mean
+    /// that the two counters disagreed or that strap history is missing.
     enum Note: Equatable { case learned, askOnce, denied, notEnough, explain, unavailable }
 
     static func note(access: PhoneAccess, hasResult: Bool, lastRunFound: Bool?) -> Note {
         switch access {
         case .unavailable: return .unavailable
         case .denied: return .denied
-        case .notAsked: return hasResult ? .learned : .askOnce
+        case .notAsked: return .askOnce
         case .allowed: return hasResult ? .learned : (lastRunFound == false ? .notEnough : .explain)
         }
     }
@@ -127,37 +136,56 @@ enum StepCalibration {
     /// Run once a day when switched on and allowed: pair the windows, store the result, and when the divisor moves
     /// by 0.02 or more, set it and re-score. `force` ignores the once-a-day spacing (the Settings button), and is
     /// also what asks iOS for permission the first time: it asks with one small read and waits for the answer
-    /// before pairing, so a first run is never cut short by the question. Returns the result, or nil.
+    /// before pairing. Returns the result, or nil.
     @MainActor
     @discardableResult
     static func runIfDue(repo: Repository, profile: ProfileStore, intelligence: IntelligenceEngine,
                          force: Bool = false) async -> Result? {
         #if os(iOS)
-        guard isEnabled, CMPedometer.isStepCountingAvailable() else { return nil }
+        guard isEnabled, !running, CMPedometer.isStepCountingAvailable() else { return nil }
+        running = true
+        defer { running = false }
         if force, phoneAccess == .notAsked {
             // The first read is what makes iOS ask; its answer arrives with the read's result.
             let probeEnd = Int(Date().timeIntervalSince1970)
             _ = await WorkoutPedometer.steps(fromSec: probeEnd - 60, toSec: probeEnd)
             // If the read returned before the wearer answered, wait for the answer (at most 30 s, a tap's work).
-            for _ in 0..<60 where phoneAccess == .notAsked { try? await Task.sleep(nanoseconds: 500_000_000) }
+            for _ in 0..<60 {
+                guard phoneAccess == .notAsked else { break }
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return nil }
+            }
         }
         guard phoneStepsAllowed else { return nil }
         let now = Int(Date().timeIntervalSince1970)
         if !force, now - UserDefaults.standard.integer(forKey: lastRunKey) < minimumIntervalSeconds { return nil }
-        UserDefaults.standard.set(now, forKey: lastRunKey)
-        var pairs: [Pair] = []
+        guard let store = await repo.storeHandle() else { return nil }
+        let id = repo.deviceId
         let firstHour = (now - lookbackDays * 86_400) / 3600 * 3600 + 3600
+        guard let latest = try? await store.stepSampleBefore(deviceId: id, before: now + 1),
+              latest.ts >= firstHour + windowSeconds else { return nil }
+
+        // A workout can fall back to an older strap. Calibration must use the SAME counter for
+        // the sync boundary and every pair, even when the active strap has a gap.
+        var pairs: [Pair] = []
         for hour in stride(from: firstHour, to: now / 3600 * 3600, by: 3600) {
-            // An hour with little phone walking cannot hold a qualifying window: skip its four queries.
-            guard let hourSteps = await WorkoutPedometer.steps(fromSec: hour, toSec: hour + 3600),
+            guard !Task.isCancelled, isEnabled, repo.deviceId == id else { return nil }
+            let starts = windowStarts(hour: hour, syncedThrough: latest.ts)
+            guard let last = starts.last else { break }
+            // Even the coarse check needs only the part already synced.
+            guard let hourSteps = await WorkoutPedometer.steps(fromSec: hour, toSec: last + windowSeconds),
                   hourSteps >= minPhoneSteps else { continue }
-            for start in stride(from: hour, to: hour + 3600, by: windowSeconds) {
-                guard let phone = await WorkoutPedometer.steps(fromSec: start, toSec: start + windowSeconds),
-                      phone >= minPhoneSteps,
-                      let ticks = await repo.strapStepTicks(from: start, to: start + windowSeconds) else { continue }
+            for start in starts {
+                let end = start + windowSeconds
+                guard let phone = await WorkoutPedometer.steps(fromSec: start, toSec: end),
+                      phone >= minPhoneSteps else { continue }
+                guard let samples = try? await store.stepSamples(deviceId: id, from: start, to: end, limit: 200_000)
+                else { return nil }
+                guard let ticks = StepsCounter.stepsInWindow(samples) else { continue }
                 pairs.append(Pair(start: start, phoneSteps: phone, strapTicks: ticks))
             }
         }
+        guard !Task.isCancelled, isEnabled, phoneStepsAllowed, repo.deviceId == id else { return nil }
+        UserDefaults.standard.set(now, forKey: lastRunKey)
         if let data = try? JSONEncoder().encode(Array(pairs.suffix(300))) {
             UserDefaults.standard.set(data, forKey: windowsKey)
         }
