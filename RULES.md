@@ -22,10 +22,10 @@ migrations) and are not repeated here. Feature rules live with their feature in 
   - known-truth tests with the strap and NOOP: paced breathing, the check-in, the iPhone pedometer, the strap's own
     console events;
   - public datasets ([Backlog](BACKLOG.md) → Measurement precision).
-- **Files only when he offers them** (27 Nov). Do not ask for a developer file, backup or strap log until he offers
-  one. When he reports something from the phone, that is fixed first (Engineering rule 12).
-- **From 27 Nov 2026 he wears the strap for about two weeks without prompting**, after a fresh start with NOOP
-  13.0.0 (delete the app, install the final build, no backup restored). Later builds are "just update" (Workflow).
+- **Planned developer exports** (14 Dec 2026). At an agreed review after a wear period, the agent should
+  tell the owner when the export is due and explain the shortest route in Simple mode. Respect a deferral.
+  The owner chooses when to share. Do not ask for extra backups or strap logs unless offered.
+  The original two-week wear period is over. Future builds install over the existing app.
 - **The agent may be anyone.** The next session may be Claude, ChatGPT/Codex, Gemini or a person: everything needed
   to continue is in this handbook and the app's `AGENTS.md`, never in one tool's private memory.
 - **Hand over before the session is full** (16 Nov): finish the change in hand completely (verified, shipped),

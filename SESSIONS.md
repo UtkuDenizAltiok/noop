@@ -33,6 +33,8 @@ Finish this NOOP session for a new session that has no memory of this one. Follo
 3. Reconcile State with what you see (commits, runs, the release). A step not ticked may already have happened:
    find its evidence before repeating a push, a build or a release.
 4. Look in `~/Developer/noop/noop-private-utku/inbox/` for files the owner added; read its `README.md` first.
+   When the owner confirms an AirDrop, also check Downloads for the shared NOOP ZIP. Follow the
+   [developer loop](features/lab.md) first. A database by itself lacks the Simple screen conclusions.
 5. Then work. Journal long or public actions before doing them with `bash dist/tools/checkpoint.sh event "…"`;
    save milestones with `checkpoint.sh save "…"`.
 

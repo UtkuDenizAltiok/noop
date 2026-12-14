@@ -5,6 +5,14 @@ real days and strap logs found every bug that mattered, so each item is checked 
 work starts, and the measurement comes first. Each item becomes ONE small PR. Lower usage means the same work done
 cheaper, never less work (`RULES.md`, 28 Sep).
 
+## Simple mode and the developer loop
+
+The first test for each screen is whether a new wearer can tell what it means and what to do next.
+Follow [Simple mode](features/simple-mode.md#ten-rules-for-every-simple-screen). Use the
+[developer export](features/lab.md) to check what the app actually told the wearer. Keep detailed
+diagnostics in the developer tools. Make the export easier to find than its current “Report a problem”
+label without adding another card to Today.
+
 ## Measurement priorities from 14 December
 
 See the [measurement review](audits/whoop5-2026-12-14/README.md) for reproducible results and tests.

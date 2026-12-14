@@ -4,6 +4,17 @@ Updated **14 Dec 2026**. Current facts and unfinished work only; finished work i
 
 ## Now
 
+**Product priority, reaffirmed 14 Dec.** [Simple mode](features/simple-mode.md) should answer the
+wearer's question in plain words first. Today gives one clear suggestion for the day, explains why and
+says when data is still arriving. Put supporting numbers and technical detail one tap away. Keep the
+full view and Lift Log available. Apply this to every change, including the feedback questions.
+
+**The planned two-week [developer export](features/lab.md) is pending.** The owner knows how to send it.
+When it arrives, review it first. Check the strap data and syncs, then compare morning answers with what
+NOOP told the wearer about the day, sleep and stress. Review the walking comparisons and the December
+notes about sleep and nap questions. Explain the most useful finding and what will change in everyday
+language. Keep the detailed analysis private. Wait for confirmation of the AirDrop.
+
 NOOP 13 is independent. The public [iPhone update](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)
 is 13.0.0 (440), built from `main` at `632ca8e7b` on 14 Dec. Install over the existing app.
 
@@ -55,10 +66,7 @@ is 13.0.0 (440), built from `main` at `632ca8e7b` on 14 Dec. Install over the ex
    heart-rate-zone coaching), F18 (Live Sessions' background tick), F21 (the sleep trend's average).
 4. **The Android twin of Simple mode** and `noop.simpleMode` in the `.noopbak` whitelist on both platforms
    (Simple mode is iOS-only today). Large; plan it in steps like v6.
-5. **With the owner's files, when he offers them** (run the [night lab](tools/night-lab/README.md) on each one too) (`features/lab.md`; the questions are in Backlog "With his
-   file"): REM share, S12's share of High mornings, the S3 restorative target by age, nap thresholds, the step
-   divisor's windows, check-in answers against the scores, the regularity index on real weeks.
-6. **The handbook's old history (owner's choice).** The pages on GitHub are clean since 27 Nov, but the `handbook`
+5. **The handbook's old history (owner's choice).** The pages on GitHub are clean since 27 Nov, but the `handbook`
    branch's older commits still hold the personal details that were removed. The owner said yes, but the agent's
    safety check refuses rewriting public history. The local branch `handbook-clean` holds the same files as one
    clean commit (the full old history is in the private `backups/`). The owner can replace the branch himself in
@@ -66,7 +74,7 @@ is 13.0.0 (440), built from `main` at `632ca8e7b` on 14 Dec. Install over the ex
    origin handbook-clean:handbook && git reset --soft handbook-clean` (recreate `handbook-clean` from the current
    tree first if the handbook changed since: `git branch -f handbook-clean $(git commit-tree HEAD^{tree} -m "…")`).
    GitHub keeps unreachable old commits for a while; only GitHub support can purge them, on his request.
-7. **Needs evidence first:** S13 (a nocturnal norm for resting heart rate and RMSSD by age, Backlog); W2 (the
+6. **Needs evidence first:** S13 (a nocturnal norm for resting heart rate and RMSSD by age, Backlog); W2 (the
    heart rate warning's on/off at the limit, only if it annoys in real use); Vitality's regularity input.
 
 ## Where everything is
@@ -88,6 +96,6 @@ is 13.0.0 (440), built from `main` at `632ca8e7b` on 14 Dec. Install over the ex
 
 ## Next safe action
 
-Run `bash dist/tools/checkpoint.sh status --net` in the app folder. Expect the mixed release above. Then
-reproduce item 0 on a synthetic night, comparing the original and corrected windows against the saved
-session and daily readings. Keep device measurements private and leave all stored history intact.
+Run `bash dist/tools/checkpoint.sh status --net` in the app folder. Expect the mixed release above. When
+the owner reports the AirDrop, follow [the export checklist](features/lab.md#what-the-architect-does-with-a-file-the-checklist)
+before changing scores. While the file is pending, item 0 can be reproduced on synthetic data.

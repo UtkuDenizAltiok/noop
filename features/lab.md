@@ -11,11 +11,14 @@ in this loop". He is not a coder; he answers a few questions and carries one fil
 
 1. **The phone collects.** Everything NOOP records (the database), what the strap and the app did (the strap
    log), and the one thing no sensor gives: the wearer's own account (the morning check-in).
-2. **The wearer carries.** Test Centre → Developer export → "Make the developer file" → AirDrop to the Mac.
-   About once a week, or when the architect asks.
+2. **The wearer shares one file.** At the agreed review, let the strap finish syncing. A morning after
+   the check-in is ideal, but the file can be made later. In Simple mode open **More** and under **Help**
+   tap **Report a problem**. That opens Test Centre. In the full view choose **More → Test Centre**.
+   Under **Developer export**, tap **Make the developer file** and AirDrop the ZIP to the Mac. It can
+   stay in Downloads. The agent handles the private inbox. No additional vendor export is needed.
 3. **The architect analyses.** `python3.12 -I dist/tools/lab.py <file>` unpacks it into `dist/private/lab/`
    (ignored, never committed or uploaded) and prints the aggregates: check-ins against the scores, sleep-time
-   truth, what the Simple screens concluded, the Stress band shares, coverage.
+   feedback, what the Simple screens concluded, the Stress band shares, coverage.
 4. **The architect improves and checks on his own history.** A candidate algorithm is evaluated offline on the
    backup's data with the check-ins as referee, before anything ships (Rules 2 and 3: evidence first, both
    platforms, landed as instrumentation or behind a switch while the evidence is thin).
@@ -56,13 +59,15 @@ That keeps NOOP inside its offline rule (`AGENTS.md`: no server, no telemetry).
 - **Sleep times**: NOOP already lets the wearer correct a night on the Sleep tab and keeps the detected onset
   beside the corrected one (`CachedSleepSession.startTs` immutable, `startTsAdjusted`, `userEdited`, #318).
   The check-in's Right/Wrong answer marks the nights to look at; a correction (now made in the check-in itself)
-  measures the onset error exactly.
+  records a difference from the detected onset. The wearer’s estimate cannot establish the exact minute.
   Limit: a corrected **wake** time replaces the detected one, so wake errors show only as "Wrong" answers
   (preserving the detected wake would need a migration and its Room twin; a candidate for later).
 
 ## What the architect does with a file (the checklist)
 
-1. Copy it into `dist/private/inbox/` (that is `~/Developer/noop/noop-private-utku/inbox/`), run `lab.py`, read the whole output.
+1. When the owner confirms the AirDrop, locate the new `noop-lab-*.zip` in Downloads or the private inbox.
+   Exclude simulator demos. Copy it if needed into `dist/private/inbox/`
+   (`~/Developer/noop/noop-private-utku/inbox/`), run `lab.py` and read the whole output.
 2. Data health: rows per table, days covered, raw streams present (`hrSample`, `rrInterval`, `spo2Sample`,
    `respSample`, `skinTempSample`, `rawBatch`), the strap log's drops and syncs. Anything missing on a WHOOP 5.0
    is a bug candidate (upstream says 5.0's deeper metrics "are still being figured out").
@@ -84,6 +89,9 @@ That keeps NOOP inside its offline rule (`AGENTS.md`: no server, no telemetry).
   `rrInterval`, `spo2Sample`, `respSample`, `skinTempSample`): check it on the first real file.
 
 ## Record (aggregates only)
+
+- 14 Dec 2026. The planned export after the two-week wear period is due. See [State](../STATE.md)
+  for its status. The 27 Nov decision below applied to the period before the fresh start.
 
 - 27 Nov 2026 (chat 10): the check-in rebuilt as above; `lab.json` gained `stepCalibration` (the divisor in use,
   the last iPhone calibration and its paired 15-minute windows, `StepCalibration`). **No file is coming for now:**
