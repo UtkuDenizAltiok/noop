@@ -141,8 +141,14 @@ struct CheckInSheet: View {
             Picker(title, selection: selection) {
                 Text("Not sure").tag(nil as Int?)
                 ForEach(0..<96, id: \.self) { quarter in
-                    Text(verbatim: String(format: "%02d:%02d", quarter / 4, quarter % 4 * 15))
-                        .tag(Optional(quarter * 15))
+                    // A fixed winter date avoids a missing or repeated hour on a clock-change night.
+                    let clock = Calendar(identifier: .gregorian)
+                    let time = clock.date(from: DateComponents(year: 2001, month: 1, day: 15,
+                                                               hour: quarter / 4, minute: quarter % 4 * 15))
+                    if let time {
+                        Text(verbatim: AppClock.hourMinuteFormatter().string(from: time))
+                            .tag(Optional(quarter * 15))
+                    }
                 }
             }
             .labelsHidden()
