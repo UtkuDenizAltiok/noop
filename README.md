@@ -6,7 +6,7 @@
 
 > **NOOP 13** is Utku Deniz Altiok's own continuation of NOOP 12.0.0
 > ([ryanbr/noop](https://github.com/ryanbr/noop)), maintained independently since 27 Nov 2026 under the same
-> PolyForm Noncommercial 1.0.0 license with every credit kept. What is new: [CHANGELOG](CHANGELOG.md) (13.0.0).
+> PolyForm Noncommercial 1.0.0 license with every credit kept. See the [changelog](CHANGELOG.md).
 > The project handbook is on the [`handbook`](https://github.com/UtkuDenizAltiok/noop/tree/handbook) branch.
 
 <p align="center"><b>Your strap. Your data. Your machine. Offline, on-device, no cloud.</b></p>
@@ -24,13 +24,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ryanbr/noop/releases/latest"><img alt="Latest release" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanbr%2Fnoop%2Fmain%2Fdocs%2Fstats%2Frelease.json&style=flat-square"></a>
-  <a href="https://github.com/ryanbr/noop/stargazers"><img alt="Stars" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanbr%2Fnoop%2Fmain%2Fdocs%2Fstats%2Fstars.json&style=flat-square"></a>
+  <a href="https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest"><img alt="NOOP 13 downloads" src="https://img.shields.io/badge/NOOP_13-Downloads-168766?style=flat-square"></a>
+  <a href="https://github.com/UtkuDenizAltiok/noop/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/UtkuDenizAltiok/noop?style=flat-square"></a>
 </p>
 
 <p align="center">
   <a href="#download">⬇&nbsp;Download</a> ·
-  <a href="https://github.com/ryanbr/noop/wiki/FAQ">❓&nbsp;FAQ</a> ·
+  <a href="https://github.com/ryanbr/noop/wiki/FAQ">❓&nbsp;Original FAQ</a> ·
   <a href="https://discord.com/invite/wKgyqVdjrP">💬&nbsp;Discord</a> ·
   <a href="https://www.reddit.com/r/NoopBand/">👽&nbsp;Reddit</a> ·
   <a href="#features">Features</a> ·
@@ -39,7 +39,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ryanbr/noop/releases/latest"><img src="docs/assets/hero-v8.jpg" alt="NOOP in the new Liquid Metal design, on iPhone, Mac and Android" width="820"></a>
+  <a href="https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest"><img src="docs/assets/hero-v8.jpg" alt="NOOP in the new Liquid Metal design, on iPhone, Mac and Android" width="820"></a>
 </p>
 
 <p align="center">
@@ -55,49 +55,28 @@
 
 ## Download
 
-Pre-built apps you can run right now:
+**[Get NOOP 13 for Android, Mac and iPhone](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)** · Public testing release
 
-<p>
-  <a href="https://github.com/ryanbr/noop/releases/latest"><img alt="Version" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanbr%2Fnoop%2Fmain%2Fdocs%2Fstats%2Frelease.json&style=flat-square"></a>
-  <img alt="Released" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanbr%2Fnoop%2Fmain%2Fdocs%2Fstats%2Freleased.json&style=flat-square">
-</p>
+Choose the file for your device under **Assets**. GitHub also lists source archives for developers.
+Back up your data before switching apps. Keep your existing installation when updating.
 
-| Platform | Build | Notes |
+| Device | File to choose | Installation |
 |---|---|---|
-| **macOS** | `NOOP.app` (see [Releases](https://github.com/ryanbr/noop/releases)) | Apple Silicon + Intel. Drag to Applications. Not notarized — see **First launch on macOS** below. _(A Homebrew cask isn't currently published for this fork — grab the `.app` from Releases.)_ |
-| **Android** | `NOOP-full.apk` (see [Releases](https://github.com/ryanbr/noop/releases)) | The full app. `minSdk 26` (Android 8+). Sideload — enable "install unknown apps". Blocked by Play Protect? See **Installing on Android** below. |
-| **iOS** | **AltStore / SideStore source** (recommended — one-tap install + auto-updates): add `https://raw.githubusercontent.com/ryanbr/noop/main/altstore-source.json` as a source. Or a **direct** [`NOOP-vX-ios.ipa`](https://github.com/ryanbr/noop/releases) download. | The `.ipa` is unsigned; **you** sign it on your iPhone with your own free Apple ID (no App Store, no developer account — NOOP stays anonymous). Re-signs every 7 days (AltStore/SideStore automates it). See [docs/IOS.md](docs/IOS.md). Or build from source in Xcode. |
+| Android 8 or later | `NOOP-android-v13.0.0.apk` | Choose this APK for everyday use. It installs as NOOP Staging. |
+| Android developers | `NOOP-android-debug-v13.0.0.apk` | A separate debuggable app with its own data. |
+| Mac with Apple silicon or Intel, macOS 13 or later | `NOOP-macos-v13.0.0.zip` | Unzip and drag **NOOP Staging.app** to Applications. This build is ad hoc signed and has no Apple notarization. |
+| iPhone with iOS 17 or later | `NOOP-ios-unsigned-v13.0.0.ipa` | In AltStore open **My Apps → +** and select the file. Use the same Apple ID for updates. [iPhone guide](docs/IOS.md) |
+| Lift Log users | `lift-log-program-template.xlsx` | Fill in the spreadsheet, then choose **Lift Log → Import** in NOOP. |
 
-> **First launch on macOS.** NOOP is **not notarized** by Apple — notarization needs a paid Apple
-> Developer ID tied to a real identity, which doesn't fit an anonymous, free project. The app *is*
-> sandboxed and ad-hoc code-signed, and the full source is here to inspect. Because it isn't notarized,
-> macOS Gatekeeper blocks it on first open (you may see *"damaged"* or *"unverified developer"* — that's
-> the download quarantine flag, not real damage). To open it, do one of these **once**:
->
-> - **Terminal (most reliable):** drag `NOOP.app` to Applications, then run
->   `xattr -dr com.apple.quarantine /Applications/NOOP.app` and open NOOP normally.
-> - **No Terminal:** double-click NOOP (it'll be blocked), then open **System Settings → Privacy &
->   Security**, scroll to the bottom, and click **"Open Anyway"** next to NOOP. (On macOS 14 and
->   earlier you can also right-click the app → **Open**.)
->
-> Prefer to avoid this entirely? Build from source — see [Quickstart](#quickstart-macos).
+**Android.** Both testing APKs use the repository's shared testing key. Only use files from this release.
+The regular and debug versions use separate app IDs. Uninstalling can erase your local history.
 
-> **Installing on Android (Play Protect blocked it?).** NOOP isn't on the Play Store — it's an
-> **unsigned, source-available APK** you sideload, because the project is anonymous and has no paid
-> Play identity to publish or sign under. So Android treats it as an "unknown app" and **Google
-> Play Protect** may warn or block on install (most stubbornly on stock Pixel / recent Android).
-> Nothing is wrong with the file — it's just missing a Play signature. To get it on:
->
-> - **Tap "Install anyway."** When the warning appears, choose **More details → Install anyway**.
-> - **No "Install anyway" button?** It can vanish after a first install + uninstall. Grant the source
->   directly: **Settings → Apps → Special app access → Install unknown apps**, pick the **browser or
->   file manager you're installing from**, turn on **"Allow from this source"**, then open the APK again.
-> - **Still blocked by Play Protect?** It's your call to make for an unsigned app you trust: open the
->   **Play Store → your profile icon → Play Protect → ⚙ Settings**, toggle **"Scan apps with Play
->   Protect" off**, install NOOP, then switch it **back on**.
-> - **Reinstalling is safe.** Uninstalling and installing again won't hurt anything — NOOP keeps all
->   data on-device with `allowBackup=false`, so a reinstall simply starts fresh. There's no cloud copy
->   to lose either way.
+**iPhone.** This build shares the original NOOP bundle identifier. It can replace an existing NOOP app.
+The [optional AltStore source](https://raw.githubusercontent.com/UtkuDenizAltiok/noop/main/altstore-source.json) is specific to NOOP 13.
+The in-app update check still reads the original project's releases. Use the **[NOOP 13 release page](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)**
+to check for new testing builds on all platforms.
+
+**Windows.** This repository runs some developer tests on Windows. There is no Windows companion app in this release.
 
 Prefer to build it yourself? See [`docs/BUILD.md`](docs/BUILD.md).
 
@@ -175,7 +154,7 @@ that premise:
 
 The macOS reference app organizes everything behind a single sidebar
 (`Strand/App/RootView.swift`). Each item below is a real screen in
-`Strand/Screens/`. The same feature set ships on macOS, Android, and iOS via the
+`Strand/Screens/`. The core features ship on macOS, Android, and iOS via the
 shared cross-platform code.
 
 | Screen | What it does |
@@ -235,16 +214,15 @@ with the strap and **score recovery, strain and sleep on your own device** — n
 import required.
 
 <p>
-  <a href="https://github.com/ryanbr/noop/releases/latest"><img alt="Latest across all platforms" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanbr%2Fnoop%2Fmain%2Fdocs%2Fstats%2Frelease.json&style=flat-square"></a>
-  <img alt="Commits per month" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanbr%2Fnoop%2Fmain%2Fdocs%2Fstats%2Flastcommit.json&style=flat-square">
+  <a href="https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest">Download NOOP 13</a>
   <img alt="Top language" src="https://img.shields.io/badge/languages-Swift%20%C2%B7%20Kotlin-E8B84B?style=flat-square">
   <img alt="Code size" src="https://img.shields.io/badge/build-from%20source-6B737B?style=flat-square">
 </p>
 
 | Platform | Status |
 |---|---|
-| **macOS** | ✅ Full app (`Strand/`, SwiftUI, macOS 13+). Pairs over BLE, offloads the strap's history, and scores recovery / strain / sleep on-device. The complete feature set above runs here. |
-| **Android** | ✅ Full app (`android/`, Jetpack Compose, Android 8+). Pairs over BLE, persists and scores on-device, and imports WHOOP / Apple Health / Health Connect. Grab the APK from [Releases](https://github.com/ryanbr/noop/releases). |
+| **macOS** | ✅ Full app (`Strand/`, SwiftUI, macOS 13+). Pairs over BLE, offloads the strap's history, and scores recovery / strain / sleep on-device. Simple mode is currently available on iPhone. |
+| **Android** | ✅ Full app (`android/`, Jetpack Compose, Android 8+). Pairs over BLE, persists and scores on-device, and imports WHOOP / Apple Health / Health Connect. Grab the APK from [Releases](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest). |
 | **iOS** | 📲 **Direct download**: an unsigned `.ipa` you sideload with AltStore/SideStore — it signs on your iPhone with your *own* free Apple ID, so there's an anonymous install path with no App Store / developer account (see [docs/IOS.md](docs/IOS.md)). Also still builds from source in Xcode. Shares the cross-platform Swift packages, so scoring matches macOS. Newer and less battle-tested than macOS/Android — live BLE on a real iPhone is still being validated; Apple Health + Live Activity widgets can be limited under a free signing identity. |
 
 ### Strap support
@@ -609,12 +587,12 @@ under the same terms — see [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md).
 
 ### Mirroring & forking
 
-NOOP is public and built to be hard to erase. **Clone it freely** — `git clone https://github.com/ryanbr/noop.git` — and you're welcome to **mirror or fork it** to Codeberg, GitLab or your own server. More copies make the project more resilient, which is the whole point after being deplatformed.
+NOOP is public and built to be hard to erase. **Clone it freely** — `git clone https://github.com/UtkuDenizAltiok/noop.git` — and you're welcome to **mirror or fork it** to Codeberg, GitLab or your own server. More copies make the project more resilient, which is the whole point after being deplatformed.
 
 Two simple asks:
 
 - **Keep it non-commercial** and keep the [`LICENSE`](LICENSE) + `Copyright 2026 NoopApp` notice intact (PolyForm Noncommercial — mirror and use freely, just don't sell it or ship it in a paid product).
-- **Point people back to the canonical home, [github.com/ryanbr/noop](https://github.com/ryanbr/noop)**, so everyone lands on the current code and releases rather than a stale fork.
+- Link to [NOOP 13](https://github.com/UtkuDenizAltiok/noop) for current releases and preserve credit to [the original NOOP project](https://github.com/ryanbr/noop).
 
 That's it — copy away.
 
@@ -632,23 +610,7 @@ That's it — copy away.
 
 ## Activity
 
-A live snapshot of the last 30 days — issues, pull requests, pushes, and the people moving NOOP
-forward. Huge thanks to everyone filing reports, sharing strap logs, and reverse-engineering the
-protocol alongside us — this project is built on it.
-
-<p>
-  <img alt="Open issues" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanbr%2Fnoop%2Fmain%2Fdocs%2Fstats%2Fopen.json&style=flat-square">
-  <img alt="Issues resolved" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanbr%2Fnoop%2Fmain%2Fdocs%2Fstats%2Fresolved.json&style=flat-square">
-  <a href="https://github.com/ryanbr/noop/stargazers"><img alt="Stars" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanbr%2Fnoop%2Fmain%2Fdocs%2Fstats%2Fstars.json&style=flat-square"></a>
-  <img alt="Forks" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanbr%2Fnoop%2Fmain%2Fdocs%2Fstats%2Fforks.json&style=flat-square">
-  <img alt="Commits per month" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanbr%2Fnoop%2Fmain%2Fdocs%2Fstats%2Flastcommit.json&style=flat-square">
-  <img alt="Last commit" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanbr%2Fnoop%2Fmain%2Fdocs%2Fstats%2Flastcommit.json&style=flat-square">
-</p>
-
-![Repobeats analytics image](https://repobeats.axiom.co/api/embed/97acba228c083adca8453a1ebf15f18dad2894be.svg "Repobeats analytics image")
-
-### Star history
-
-If NOOP's useful to you, a ⭐ genuinely helps it reach more WHOOP users — and it's the single best free way to support the project.
-
-[![Star History Chart](https://star-history.dera.page/svg?repos=ryanbr/noop&type=Date)](https://star-history.dera.page/#ryanbr/noop&type=Date)
+Follow [recent NOOP 13 changes](https://github.com/UtkuDenizAltiok/noop/commits/main/)
+and [public releases](https://github.com/UtkuDenizAltiok/noop/releases).
+Thanks to everyone who contributes to NOOP and the original project.
+See [Attribution](ATTRIBUTION.md) for credits.

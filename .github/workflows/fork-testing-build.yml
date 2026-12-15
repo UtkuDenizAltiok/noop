@@ -89,16 +89,15 @@ jobs:
           fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "${{ github.sha }}" \
             --title "NOOP Staging — base ${VER} · ${DATE} · ${SHA}" \
-            --notes "Rolling **latest** testing build — refreshed in place, so this tag is always the newest. NOOP main + ryanbr's open PRs + vetted community PRs, built with the **NOOP Staging** identity. Android and macOS install **beside** the official app; the iOS ipa carries the **production** bundle id, so it **replaces** an installed official app and uses its data. Filenames carry the base app version (\`v${VER}\`).
+            --notes "NOOP ${VER} · public testing release for Android, macOS and iPhone. Built from [${SHA}](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) on ${DATE}.
 
-          - **Android (release)** — \`NOOP-android-v${VER}.apk\` — optimized, non-debuggable build; installs beside the official app. \`com.noop.whoop.staging\`.
-          - **Android (debug)** — \`NOOP-android-debug-v${VER}.apk\` — debuggable build. \`com.noop.whoop.debug\`.
-          - **macOS** — \`NOOP-macos-v${VER}.zip\` — unzip, then **right-click → Open** (ad-hoc signed, not notarized; Gatekeeper warns once). If it says *\"damaged\"*, run \`xattr -dr com.apple.quarantine /Applications/NOOP.app\`.
-          - **iOS** — \`NOOP-ios-unsigned-v${VER}.ipa\` — sideload via **AltStore / Sideloadly** (re-signs on-device). **Replaces** an installed official app (production bundle id, shared data), so back up first if you have one. Embedded watch app stripped, widget extension retained for Home/Lock-Screen widgets and Live Activities.
+          - **Android** — \`NOOP-android-v${VER}.apk\` for everyday use. Staging app ID \`com.noop.whoop.staging\`.
+          - **Android debug** — \`NOOP-android-debug-v${VER}.apk\` for development. Separate app ID \`com.noop.whoop.debug\`. Both APKs use the shared testing key.
+          - **macOS** — unzip \`NOOP-macos-v${VER}.zip\` and drag NOOP Staging.app to Applications. Apple silicon and Intel. Ad hoc signed without Apple notarization.
+          - **iPhone** — open \`NOOP-ios-unsigned-v${VER}.ipa\` in AltStore or SideStore. Keep the widget and the same Apple ID. It uses the original bundle identifier and can replace another NOOP installation.
+          - **Lift Log** — fill in \`lift-log-program-template.xlsx\`, then choose Lift Log → Import.
 
-          - **Lift Log program template** — \`lift-log-program-template.xlsx\` — fill it in on a computer (Excel / Numbers / Sheets / LibreOffice), then **Lift Log → Import** on the phone. Headers are locked and the muscle columns are dropdowns. \`.csv\` works too.
-
-          Base app version ${VER} · built ${DATE} · \`${SHA}\`."
+          Back up before switching builds. For updates, install over the existing app. Share health exports only in private."
           # Belt-and-braces: a rolling tag is deleted with --cleanup-tag and recreated seconds later, and
           # that recreate has come back as a DRAFT — the 9.2.1 staging build did, and a draft release does
           # not create its tag, so the assets were unreachable and the `testing-latest` URL 404'd until
@@ -107,14 +106,8 @@ jobs:
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
           DRAFT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)
           [ "$DRAFT" = "false" ] || { echo "::error::$TAG is still a draft — testers cannot download it."; exit 1; }
-          # Ship the Lift Log program template beside the builds. It is a committed artifact rather
-          # than a build product, but this is where a tester already is — and it lives on a feature
-          # branch, so it is otherwise invisible from the fork's default branch. Non-fatal: a missing
-          # template must never fail a build that is otherwise good.
-          if [ -f docs/lift-log-program-template.xlsx ]; then
-            gh release upload "$TAG" docs/lift-log-program-template.xlsx \
-              --repo "$GITHUB_REPOSITORY" --clobber || true
-          fi
+          # The spreadsheet is part of every public testing release.
+          gh release upload "$TAG" docs/lift-log-program-template.xlsx --repo "$GITHUB_REPOSITORY" --clobber
 
   android:
     needs: meta
