@@ -55,7 +55,7 @@ bash dist/tools/sleep-edit/run.sh
 
 ## Synthetic edit check
 
-The in-memory probe exercises the real session edit writer and the shipped HRV and resting pulse functions. Eight hours span midnight. The first and last hours have different beat intervals and pulse rates from the middle. It checks the immutable key and effective times, leaving stage content empty to isolate persistence.
+The in-memory probe exercises the real session edit writer and the shipped HRV and resting pulse functions. Eight hours span midnight. The first and last hours have different beat intervals and pulse rates from the middle. It checks the immutable key and effective times, originally leaving stage content empty to isolate persistence. The 15 Dec extension supplies controlled light-sleep stages.
 
 | Saved interval | Stored HRV / recomputed ms | Stored resting pulse / recomputed bpm |
 |---|---:|---:|
@@ -64,4 +64,29 @@ The in-memory probe exercises the real session edit writer and the shipped HRV a
 | Last hour removed | 27.5 / 25.71 | 50 / 50 |
 | Both removed | 27.5 / 20 | 50 / 75 |
 
-The mismatch is reproducible in storage without any wearer estimate. This probe stops at the edit writer. A full fix needs the [daily and baseline acceptance checks](README.md) on both platforms. Build 441 removes the implicit edit from the check-in. The explicit Sleep tab editor is unchanged.
+The mismatch is reproducible in storage without any wearer estimate. The initial probe stopped at the edit writer. A full fix needs the [daily and baseline acceptance checks](README.md) on both platforms. Build 441 removes the implicit edit from the check-in. The explicit Sleep tab editor is unchanged.
+
+## Following a manual edit through Charge
+
+15 December 2026 · synthetic Swift test on `a1ef6f69c`
+
+The updated [probe](../../tools/sleep-edit/main.swift) compiles the edit and recovery methods from the current iPhone source using [extract.py](../../tools/sleep-edit/extract.py). It uses the real store, session calculations, daily persistence, baseline resolver and Charge scorer. The same 15 prior synthetic days, eight-hour need and missing consistency apply in both arms. One stage fills each interval to isolate timing. Each pass persists a daily row, re-serves the detected session and reads back both. A separate baseline calculation includes the saved day to check its effect on future comparisons.
+
+| Window | Minutes saved on both passes | Charge with current inputs | Charge with interval-specific inputs |
+|---|---:|---:|---:|
+| Unchanged | 480 | 88.0 | 88.0 |
+| First hour removed | 420 | 86.4 | 42.7 |
+| Last hour removed | 420 | 86.4 | 82.8 |
+| Both removed | 360 | 84.7 | 4.7 |
+
+The strict test catches six disagreements across eight passes. Every edited case changed the subsequent HRV baseline relative to the reference. The resting pulse baseline changed when the first hour was removed. Feeding recalculated values to both the session and daily writers restored agreement on every pass. This is a positive control for where the correction belongs. The deliberately extreme changes illustrate a failure mode. They cannot estimate an individual wearer's error.
+
+```sh
+bash dist/tools/sleep-edit/run.sh --require-consistent
+# This second diagnostic deliberately supplies corrected inputs. Keep it separate from the acceptance test.
+bash dist/tools/sleep-edit/run.sh --clipped-inputs
+```
+
+The probe exercises a controlled subset of the pipeline. It bypasses raw ingestion, main-night choice across multiple blocks, the production first-pass baseline assembly and actual Bluetooth sync. It does not test the Android implementation. Run the full acceptance matrix in [the review](README.md) before changing stored results.
+
+For subsequent evaluation, follow [Menghini et al.](https://pubmed.ncbi.nlm.nih.gov/32882005/) for paired comparisons by night and epoch. Separate input consistency checks from validation against external sleep measurements. Include signed error, limits of agreement, failures to return an estimate and separate wake and sleep performance. Keep the participant as the unit when estimating uncertainty on repeated nights.

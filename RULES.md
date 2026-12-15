@@ -30,7 +30,8 @@ migrations) and are not repeated here. Feature rules live with their feature in 
   to continue is in this handbook and the app's `AGENTS.md`, never in one tool's private memory.
 - **Hand over before the session is full** (16 Nov): finish the change in hand completely (verified, shipped),
   do not start another late in a long session, and leave State so the next session continues without guessing.
-- **Keep building; do not wait for his test** (16 Nov). Steps follow one another; what he reports comes first.
+- **Work only when messaged (15 Dec 2026).** The owner controls when development runs. No recurring work, reminders or unsolicited follow-ups. Within a requested session, take initiative and finish the work. Start with what the owner reports, then independently identify the most useful next improvement, research it, reproduce it, test it and record remaining uncertainty. A short message is sufficient. Ask for a file only when it can answer a specific question that existing evidence cannot resolve.
+- **GitHub is the delivery channel (15 Dec 2026).** Publish verified source and handbook changes to the owner's repository. For an iPhone update, publish the IPA on the existing testing release, verify the public download and give the GitHub link and AltStore instructions. A local file alone is incomplete. Keep private data outside all public files, commits, release notes and artifacts.
 
 ## Settled decisions
 

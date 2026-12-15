@@ -1,6 +1,6 @@
 # State
 
-Updated **14 Dec 2026**. Current facts and unfinished work only; finished work is in [History](HISTORY.md).
+Updated **15 Dec 2026**. Current facts and unfinished work only; finished work is in [History](HISTORY.md).
 
 ## Now
 
@@ -11,18 +11,12 @@ full view and Lift Log available. Apply this to every change, including the feed
 
 **The planned developer export was reviewed locally on 14 Dec.** Keep the report in the private lab directory. No reminder, repeat request or new deadline. [Build 441](features/lab.md) separates estimates from sleep edits, accepts uncertainty, captures available scores, limits nap questions and recovers saved profile inputs. See [the second sleep cohort and synthetic edit probe](audits/whoop5-2026-12-14/feedback.md).
 
-**Local delivery.** `codex/morning-feedback` at `a1ef6f69c` contains the iPhone work. The local AltStore file is `~/Developer/noop/NOOP-iPhone-441.ipa` (SHA-256 starts `8e6662250592a274`). The branch and handbook changes are committed locally. The owner asked for an app improvement and private review. Delivery uses the local file, leaving public branches and the shared testing release untouched. Keep this distinction when continuing.
+**Delivery and timing, 15 Dec.** Work on NOOP only when the owner messages. Own the investigation and priorities within each requested session. No scheduled sessions or reminders. Publish verified changes to the owner's GitHub and give the public iPhone download. Never upload private exports or reports.
 
-NOOP 13 is independent. The public [iPhone update](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)
-is 13.0.0 (440), built from `main` at `632ca8e7b` on 14 Dec. Install over the existing app.
+**Current iPhone download** [NOOP 13.0.0 (441)](https://github.com/UtkuDenizAltiok/noop/releases/download/testing-latest/NOOP-ios-unsigned-v13.0.0.ipa) is on the [shared release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest).
+Source `main` at `a1ef6f69c`. Install over the existing app. The public file matched the verified package (SHA-256 starts `8e6662250592a274`). The source tag and other four downloads remain at `d0b8954e`. See [Workflow](WORKFLOW.md) for the iPhone-only verification command.
 
-- The iPhone file was built locally, uploaded and downloaded again. SHA-256 starts with `08940f775e4126ae`.
-  The four other files and the tag still point to `d0b8954e`. This is intentional. See History.
-- **Build service** returned HTTP 422 (Actions disabled) despite reporting the workflow active and repository
-  permissions enabled. No remote run started. Check whether it works before the next release or Android test.
-  The iPhone update has already shipped. Do not redispatch it just to align the tag.
-- The [measurement review](audits/whoop5-2026-12-14/README.md) records new evidence on sleep edits,
-  heartbeats, public sleep recordings and the BIDMC breathing benchmark. No physiological scoring formula was changed.
+- GitHub Actions declined the 14 Dec dispatch with HTTP 422 despite reporting enabled. The 15 Dec iPhone upload used the verified local package and preserved the other downloads. Check Android CI availability before Kotlin changes. No build is pending.
 - **What 13.0.0 holds beyond 12.0.0:** Simple mode v6 (steps 1–7), the high heart rate warning, the developer loop
   (morning check-in, developer export), the sleep onset and the wake rescoring (PSG-measured), "fell asleep / woke",
   the nap questions, one sleep need (own or automatic by age), the Sleep Regularity Index in Rest, the week's WHO
@@ -32,7 +26,7 @@ is 13.0.0 (440), built from `main` at `632ca8e7b` on 14 Dec. Install over the ex
 
 0. **Corrected sleep times and heart metrics** (14 Dec). In both implementations of `sleepEditedDaily`,
    edited sleep fields can coexist with heart metrics from the original interval. See the acceptance test in
-   [the review](audits/whoop5-2026-12-14/README.md). The session writer is reproduced. Next cover the persisted daily row, later baseline and Charge input end to end.
+   [the review](audits/whoop5-2026-12-14/README.md). A controlled Swift replay now reproduces the disagreement in the session, persisted daily row, Charge and next baseline inputs across two writes. See the [experiment](audits/whoop5-2026-12-14/feedback.md#following-a-manual-edit-through-charge). The production fix is still open.
 1. **Sync, steps and sleep feedback** (separate verified changes):
    - **Older step counts.** The recent pass defaults to 21 days. Follow [Steps](features/steps.md) item 3.
      Test the mixed factors before any backfill. Keep daily steps strap-only. Item 4 was reviewed privately. Leave the walking thresholds unchanged.
@@ -85,5 +79,6 @@ is 13.0.0 (440), built from `main` at `632ca8e7b` on 14 Dec. Install over the ex
 
 ## Next safe action
 
-From the local app branch run `bash dist/tools/checkpoint.sh status --net`. Expect the local/public split above.
-Run `bash dist/tools/night-lab/run.sh --demo --count 3` then `bash dist/tools/sleep-edit/run.sh`. Extend this controlled edit case through daily persistence and a second sync on both platforms before changing heart inputs. Keep the existing user edit and the detected key. No new private file is needed.
+On the next owner message, start with any new phone symptom or offered file. Otherwise run `bash dist/tools/checkpoint.sh status --net` from the app. Expect the published iPhone source and the shared tag to differ as above.
+Run `bash dist/tools/night-lab/run.sh --demo --count 3` then `bash dist/tools/sleep-edit/run.sh --require-consistent` (currently fails) and `bash dist/tools/sleep-edit/run.sh --clipped-inputs` (diagnostic control passes).
+Trace both platforms from the raw scan through the baseline fold before daily scoring. Build matching fixtures including sparse beats, a nap, imported data and a late sync. A daily-only adjustment would still leave stale session and baseline inputs. No new export is required for this work.

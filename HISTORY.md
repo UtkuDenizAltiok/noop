@@ -1,5 +1,7 @@
 # History
 
+- **15 Dec — GitHub iPhone 441.** Published verified `a1ef6f69c` to `main` and the existing testing release. Backed up 440, replaced only the IPA and updated the release title and notes. All four other asset IDs and hashes stayed unchanged. The shared tag remains on `d0b8954e`. The public download returned HTTP 200 and matched SHA-256 `8e6662250592a274036f1a5484d53d35cc7b251364813fd701322a9a27fdddab`. The new iPhone check rejected the prior package and a wrong build number, then passed against the public file. A synthetic [two-pass replay](audits/whoop5-2026-12-14/feedback.md#following-a-manual-edit-through-charge) showed how an explicit sleep edit can affect Charge. No new algorithm or automatic schedule.
+
 - **14 Dec — private review and local iPhone 441.** App `a1ef6f69c` on `codex/morning-feedback`.
   Uncertain check-ins, one rounded nap question, same-day guidance and saved score context. Reload saved
   iPhone profile inputs after late availability. No migration or formula changes. Reviewed the offered export

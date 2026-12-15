@@ -3,11 +3,12 @@ import Foundation
 import WhoopProtocol
 import WhoopStore
 
-/// Synthetic isolation of the edit writer. No personal data and no manual change to the stored vitals.
+/// A controlled edit, followed by two writes and a comparison with an independently clipped signal.
 @main
 struct EditProbe {
     static func main() async throws {
-        let start = 22 * 3600, end = start + 8 * 3600
+        let start = 1768514400  // 2026-01-15 22:00 UTC
+        let end = start + 8 * 3600
         var hr: [HRSample] = [], rr: [RRInterval] = []
         var ms = start * 1000
         for t in start..<end {
@@ -21,16 +22,40 @@ struct EditProbe {
                 ms += v
             }
         }
+        func stages(_ a: Int, _ b: Int) throws -> String {
+            String(decoding: try JSONEncoder().encode([StageSegment(start: a, end: b, stage: "light")]), as: UTF8.self)
+        }
+        let day = AnalyticsEngine.dayString(end, offsetSec: 0)
+        let clippedInputs = CommandLine.arguments.contains("--clipped-inputs")
+        print(clippedInputs ? "Diagnostic with clipped input at both writers" : "Current writer inputs")
+        func daily(_ key: String, _ minutes: Double, _ r: Int?, _ h: Double?) -> DailyMetric {
+            DailyMetric(day: key, totalSleepMin: minutes, efficiency: 1, deepMin: 0, remMin: 0,
+                        lightMin: minutes, disturbances: 0, restingHr: r, avgHrv: h, recovery: nil,
+                        strain: nil, exerciseCount: nil)
+        }
+        let history = (1...15).map { i in
+            daily(String(format: "2026-01-%02d", i), 480, 58 + i % 5, Double(20 + i % 9))
+        }
+        func baseline(_ rows: [DailyMetric]) -> ChargeBaselines.Resolved {
+            ChargeBaselines.resolve(imported: [], own: rows, anchorDay: rows.last!.day,
+                                    hrvEpoch: 0, recoveryEpoch: 0)
+        }
+        let seed = baseline(history)
+        let fixed = AnalyticsEngine.ProfileBaselines(hrv: seed.hrv, restingHR: seed.restingHR)
+        func score(_ row: DailyMetric) -> DailyMetric {
+            EngineProbe.recomputeRecoveryDaily(row, nightlySkinTempC: nil, baselines: fixed)
+        }
+        var mismatches = 0
         let original = CachedSleepSession(startTs: start, endTs: end, efficiency: 1,
             restingHr: SleepStager.sessionRestingHR(start: start, end: end, hr: hr),
-            avgHrv: SleepStager.sessionAvgHRV(start: start, end: end, rr: rr), stagesJSON: "[]")
+            avgHrv: SleepStager.sessionAvgHRV(start: start, end: end, rr: rr), stagesJSON: try stages(start, end))
         for (name, a, b) in [("control", start, end), ("onset", start+3600, end),
                               ("wake", start, end-3600), ("both", start+3600, end-3600)] {
             let db = try await WhoopStore.inMemory()
             let id = "fixture-noop"
             try await db.upsertSleepSessions([original], deviceId: id)
             try await db.applySleepEdit(deviceId: id, detectedStartTs: start, newStartTs: a,
-                                        newEndTs: b, stagesJSON: "[]")
+                                        newEndTs: b, stagesJSON: try stages(a, b))
             let rows = try await db.sleepSessions(deviceId: id, from: 0, to: end+1, limit: 3)
             guard rows.count == 1, let row = rows.first, row.startTs == start, row.userEdited,
                   row.effectiveStartTs == a, row.endTs == b, let r = row.restingHr, let h = row.avgHrv,
@@ -40,6 +65,42 @@ struct EditProbe {
             }
             print(name, "HRV stored/fresh", h, targetH, "RHR stored/fresh", r, targetR,
                   r == targetR && abs(h-targetH) < 0.001 ? "consistent" : "mismatch")
+            let minutes = Double(b-a) / 60
+            let reference = score(daily(day, minutes, targetR, targetH))
+            // Positive control. Keep the same key and stage substitution, but pass the recalculated
+            // vitals into both writers. This does not change any app source.
+            let input = clippedInputs ? CachedSleepSession(startTs: start, endTs: end, efficiency: 1,
+                restingHr: targetR, avgHrv: targetH, stagesJSON: original.stagesJSON) : original
+            let detected = daily(day, 480, input.restingHr, input.avgHrv)
+            for pass in 1...2 {
+                let current = try await db.sleepSessions(deviceId: id, from: 0, to: end+1, limit: 3)
+                guard let edited = current.first, current.count == 1 else { throw CocoaError(.coderReadCorrupt) }
+                let adjusted = EngineProbe().sleepEditedDaily(detected, detected: [input],
+                    editsByStart: [start: edited], habitualMidsleepSec: nil)
+                let scored = score(adjusted)
+                try await db.persistComputedScores(dailyMetrics: [scored], metricPoints: [], provenance: [],
+                                                   deviceId: id, from: day, to: day)
+                try await db.upsertSleepSessions([input], deviceId: id)
+                let saved = try await db.dailyMetrics(deviceId: id, from: day, to: day)
+                let after = try await db.sleepSessions(deviceId: id, from: 0, to: end+1, limit: 3)
+                guard after.count == 1, after.first?.effectiveStartTs == a, after.first?.endTs == b,
+                      after.first?.stagesJSON == row.stagesJSON, let result = saved.first, saved.count == 1,
+                      result.totalSleepMin == minutes, let actual = result.recovery,
+                      let expected = reference.recovery else { throw CocoaError(.coderReadCorrupt) }
+                let observed = baseline(history + saved)
+                let desired = baseline(history + [reference])
+                let agrees = result.avgHrv == reference.avgHrv && result.restingHr == reference.restingHr
+                    && observed.hrvHistory == desired.hrvHistory && observed.restingHRHistory == desired.restingHRHistory
+                    && after.first?.avgHrv == reference.avgHrv && after.first?.restingHr == reference.restingHr
+                    && actual == expected
+                if !agrees { mismatches += 1 }
+                print(name, "pass", pass, "minutes", minutes, "Charge stored/reference", actual, expected,
+                      "HRV baseline equal", observed.hrv == desired.hrv,
+                      "pulse baseline equal", observed.restingHR == desired.restingHR)
+                if name == "control" && !agrees { throw CocoaError(.coderReadCorrupt) }
+            }
         }
+        print("Disagreements across eight passes", mismatches)
+        if (clippedInputs || CommandLine.arguments.contains("--require-consistent")) && mismatches > 0 { exit(1) }
     }
 }

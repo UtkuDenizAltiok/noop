@@ -100,6 +100,14 @@ If the workflow cannot start (GitHub disabled Actions once, 12 Nov), the iPhone 
 compare it with the release's current file, then `gh release upload testing-latest … --clobber`, download it back
 and compare sha256. Say which file came from which commit.
 
+For a verified iPhone-only release, preserve the current package for rollback and keep the other downloads intact. Include the full iPhone source commit URL and full SHA-256 in the release notes. The shared tag can still identify the other platforms. Check the real public URL, package, widget, translation and source separately from the shared tag. Run from `app/` with the actual expected values, for example
+
+```sh
+python3.12 -I dist/tools/iphone-release-check.py a1ef6f69c ../NOOP-iPhone-441.ipa 441 "Feedback and developer export"
+```
+
+Give the owner the [GitHub download](https://github.com/UtkuDenizAltiok/noop/releases/download/testing-latest/NOOP-ios-unsigned-v13.0.0.ipa) after checking it. Use the actual asset name if the version changes.
+
 The branches `testing-stack` and `testing-build` and the tag `fork/ships-template` belong to the old pipeline (up to
 27 Nov 2026) and are kept as history; `tools/retired/ship-build.sh` is that pipeline's script.
 
