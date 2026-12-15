@@ -46,6 +46,11 @@ app targets. For another worktree: `NOOP_REPO=<path> bash dist/tools/verify.sh`.
   (no strap heart rate, so the engine's pass ends at once: values it stores, such as the sleep need or the sleep
   regularity index, cannot be seen there; prove them with tests). More simulator recipes: `features/simple-mode.md`
   → "How to work".
+  For a clean run, use `bash dist/tools/demo-walk.sh iPhone-17e light` or
+  `bash dist/tools/demo-walk.sh iPhone-SE-3rd-generation dark` after verification. The tool creates a temporary
+  simulator, installs the debug build and saves screenshots locally before removing only that simulator.
+  Inspect every screen. Time of day can gate the check-in. Also check a retained demo store after time away.
+  Keep examples synthetic. A simulator cannot establish how the strap syncs or how accurate its readings are.
 - **Report faithfully:** a failing step is named with its log; a skipped step is said to be skipped.
 
 ### Reading a strap log
@@ -68,21 +73,27 @@ Android is an independent reimplementation; analytics and stored data must be by
   `--refresh-derived --base origin/main`, never a hand edit. Nested functions count as functions: write small
   helpers as closures. Ratchet against `origin/main`. Python 3.12 (`/opt/homebrew/bin/python3.12`) runs these tools.
 
-## 4. Builds for the owner's phone
+## 4. Public builds for Android, macOS and iPhone
 
 `main` is the product and the build branch. The workflow "Testing build (fork)" builds iOS, macOS and Android from
-the ref it is given and recreates the one release the owner installs from,
+the ref it is given and recreates the shared public testing release at
 `https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest` (bundle `com.noopapp.noop`, "NOOP Staging").
 
 1. `verify.sh` all steps passed on the commit; Android CI for Kotlin changes; a local Release iPhone build:
    `xcodebuild -project Strand.xcodeproj -scheme NOOPiOS -configuration Release -destination 'generic/platform=iOS'
    -derivedDataPath ~/Library/Caches/noop-handbook/build/release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
    CODE_SIGN_IDENTITY="" build` (a failed CI build leaves the release empty).
-2. Fast-forward `main` to the verified commit and push it (never force-push `main`).
+2. Refresh the rolling AltStore entry from the actual prepared package before final verification.
+   Run `python3.12 -I dist/tools/testing-source.py "$ipa" YYYY-MM-DD` with the publication date.
+   Check the version, release links and instructions in README and the iPhone guide. Fast-forward
+   `main` to the verified commit and push it (never force-push `main`).
 3. `gh workflow run "Testing build (fork)" --repo UtkuDenizAltiok/noop --ref main`; about 30 minutes, the iPhone file
    after about 15. Never run two at once: both rewrite the same release (cancel the older with `gh run cancel`).
 4. `bash dist/tools/release-check.sh <main sha> "<a new English string>"`: the release targets that commit, five
    files, the `.ipa` downloads (HTTP 200), and the string's German translation is inside it.
+   Also run the five-file check below. Check the AltStore entry against the final uploaded IPA with
+   `python3.12 -I dist/tools/testing-source.py "$ipa" YYYY-MM-DD --check`. If packaging changed its size,
+   reconcile the feed and verify the actual public source before announcing the release.
 5. Tell the owner plainly that the build is ready and whether it is **just update** (install over the app with
    AltStore; keeps everything) or **wipe and reinstall** (only for an edited shipped migration or a stored value
    changing meaning; a new migration never needs it). The 27 Nov 13.0.0 install was a deliberate fresh start.
@@ -94,19 +105,40 @@ If it has run out (tapping says the app is "not available"), reinstall AltStore 
 strap's history fills the gap. Never delete NOOP or AltStore to fix it, and never use another Apple ID (that installs
 a second, empty NOOP beside the first).
 
-If the workflow cannot start (GitHub disabled Actions once, 12 Nov), the iPhone file can be made locally: after
-`verify.sh`, build Release as above, copy the `.app`, remove its `Watch` folder, run
-`Tools/prepare-ios-sideload-app.sh` on it, zip it as `Payload/NOOP.app` into `NOOP-ios-unsigned-v<version>.ipa`,
-compare it with the release's current file, then `gh release upload testing-latest … --clobber`, download it back
-and compare sha256. Say which file came from which commit.
+### When GitHub Actions cannot start
 
-For a verified iPhone-only release, preserve the current package for rollback and keep the other downloads intact. Include the full iPhone source commit URL and full SHA-256 in the release notes. The shared tag can still identify the other platforms. Check the real public URL, package, widget, translation and source separately from the shared tag. Run from `app/` with the actual expected values, for example
+Back up all five downloads and record the original tag, notes, asset IDs and SHA-256 digests before touching
+the rolling release. Check that nobody else is publishing. Build the changed Apple targets locally from the
+verified source, following `.github/workflows/fork-testing-build.yml`.
+
+- Prepare the iPhone Release app as above, remove the embedded Watch folder from a **copy**, run
+  `Tools/prepare-ios-sideload-app.sh` and package `Payload/NOOP.app` as `NOOP-ios-unsigned-v<version>.ipa`.
+- Build the Mac Release scheme Strand for generic macOS with `ARCHS="x86_64 arm64" ONLY_ACTIVE_ARCH=NO`.
+  Verify both architectures, ad hoc sign the app and use `ditto -c -k --keepParent` for the ZIP.
+- Keep existing Android APKs only after comparing their build inputs with the original build commit, including
+  the `android/` tree and the workflow's build commands. If Kotlin changed, wait for Android CI. Preserve the
+  spreadsheet if it matches the tracked one. Keep unchanged binaries byte for byte.
+- Check all five files locally. Recheck the release before replacing only changed assets with
+  `gh release upload testing-latest … --clobber`. Advance the rolling tag to verified main by fast-forward.
+  Update the release target and notes, with the actual source links and SHA-256 for each file.
+  Keep the existing public prerelease and explain any retained builds. Compare remote digests and downloads.
+
+### Five-file check
+
+From `app/`, use a directory containing the five known packages. For a hosted build, use the build outputs
+or the authenticated GitHub assets checked against their workflow, commits and digests. A download compared
+with another download checks delivery only.
 
 ```sh
-python3.12 -I dist/tools/iphone-release-check.py a1ef6f69c ../NOOP-iPhone-441.ipa 441 "Feedback and developer export"
+python3.12 -I dist/tools/public-release.py "$packages" --local-only
+python3.12 -I dist/tools/public-release.py "$packages"
 ```
 
-Give the owner the [GitHub download](https://github.com/UtkuDenizAltiok/noop/releases/download/testing-latest/NOOP-ios-unsigned-v13.0.0.ipa) after checking it. Use the actual asset name if the version changes.
+The second command checks main, the tag, release target and visibility, file list, sizes, digests and public
+downloads. Both check package identities, Apple signatures, the iPhone widget and feed, Mac architectures,
+APK manifests and presence of a signing block, and the spreadsheet. Android CI remains necessary for Android
+tests. The older `iphone-release-check.py` is an additional iPhone check only. Give the
+[shared GitHub release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest) to the owner.
 
 The branches `testing-stack` and `testing-build` and the tag `fork/ships-template` belong to the old pipeline (up to
 27 Nov 2026) and are kept as history; `tools/retired/ship-build.sh` is that pipeline's script.

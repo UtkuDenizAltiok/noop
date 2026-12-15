@@ -1,5 +1,15 @@
 # History
 
+- **15 Dec — shared public release.** [Main and testing-latest](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)
+  advanced to `3b7baf774`. Updated the installation guides, rolling AltStore feed and testing workflow.
+  Rebuilt and signed the universal Mac ZIP (SHA-256 `ace16e649c4e5f9055fbc31593f6dd512ac1a07fd130e7fe4ce36799cec367c9`).
+  Kept iPhone 441, both APKs and Lift Log unchanged. GitHub declined both dispatches with HTTP 422.
+  Android source and build job were identical to `d0b8954e`. No Android runtime test. The complete local
+  verification passed with three skips (two optional Xiaomi imports and one file protection test).
+  The public checker rejected a swapped APK and an incorrect main, then verified the five public downloads
+  against the prepared files. A [three-size simulator review](audits/demo-walk-2026-12-15.md) covered light
+  and dark screens. Added a reusable demo walk and a check for blank launch frames.
+
 - **15 Dec — GitHub iPhone 441.** Published verified `a1ef6f69c` to `main` and the existing testing release. Backed up 440, replaced only the IPA and updated the release title and notes. All four other asset IDs and hashes stayed unchanged. The shared tag remains on `d0b8954e`. The public download returned HTTP 200 and matched SHA-256 `8e6662250592a274036f1a5484d53d35cc7b251364813fd701322a9a27fdddab`. The new iPhone check rejected the prior package and a wrong build number, then passed against the public file. A synthetic [two-pass replay](audits/whoop5-2026-12-14/feedback.md#following-a-manual-edit-through-charge) showed how an explicit sleep edit can affect Charge. No new algorithm or automatic schedule.
 
 - **14 Dec — private review and local iPhone 441.** App `a1ef6f69c` on `codex/morning-feedback`.

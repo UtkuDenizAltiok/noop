@@ -31,7 +31,12 @@ migrations) and are not repeated here. Feature rules live with their feature in 
 - **Hand over before the session is full** (16 Nov): finish the change in hand completely (verified, shipped),
   do not start another late in a long session, and leave State so the next session continues without guessing.
 - **Work only when messaged (15 Dec 2026).** The owner controls when development runs. No recurring work, reminders or unsolicited follow-ups. Within a requested session, take initiative and finish the work. Start with what the owner reports, then independently identify the most useful next improvement, research it, reproduce it, test it and record remaining uncertainty. A short message is sufficient. Ask for a file only when it can answer a specific question that existing evidence cannot resolve.
-- **GitHub is the delivery channel (15 Dec 2026).** Publish verified source and handbook changes to the owner's repository. For an iPhone update, publish the IPA on the existing testing release, verify the public download and give the GitHub link and AltStore instructions. A local file alone is incomplete. Keep private data outside all public files, commits, release notes and artifacts.
+- **GitHub is the delivery channel (15 Dec 2026).** NOOP is for everyone. Prioritize Simple mode on the owner's
+  iPhone while preserving the public Android, Mac and iPhone releases. Keep both Android APKs, the universal
+  Mac ZIP, the iPhone IPA and the Lift Log template together on the existing testing release. Verify all five
+  public downloads, say what was rebuilt or retained and give the GitHub link and AltStore instructions.
+  Publish verified source and handbook changes to the owner's repository. Keep private data outside every
+  public file, commit, release note and artifact. Use demo data for simulator checks.
 
 ## Settled decisions
 

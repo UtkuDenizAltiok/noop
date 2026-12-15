@@ -14,7 +14,7 @@ WAIT=${2:-4}
 DEVICE=${NOOP_SIM:-iPhone 18 Pro}
 DIR=${NOOP_SHOTS:-$HOME/Library/Caches/noop-handbook/sim-shots}
 mkdir -p "$DIR"
-END=$(( $(date +%s) + WAIT )); until [ "$(date +%s)" -ge "$END" ]; do :; done
+sleep "$WAIT"
 xcrun simctl io "$DEVICE" screenshot "$DIR/$NAME-full.png" >/dev/null 2>&1
 sips -Z 1340 "$DIR/$NAME-full.png" --out "$DIR/$NAME.png" >/dev/null 2>&1
 rm -f "$DIR/$NAME-full.png"
