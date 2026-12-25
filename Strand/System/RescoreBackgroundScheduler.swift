@@ -105,6 +105,27 @@ enum RescoreBackgroundScheduler {
         return token
     }
 
+    /// A transfer can finish while the engine is awaiting its initial database fingerprint.
+    /// Keep that newer request. The earlier pass can complete, but cannot settle the newer work.
+    static func beginPass(observedToken: String?) -> String? {
+        if isRescoreOwed, observedToken != currentOwedToken {
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastAttemptStartedAtKey)
+            return nil
+        }
+        return markRescoreOwed(passStarting: true)
+    }
+
+    /// Only a completed pass proves that its fingerprint is safe to reuse. A killed pass,
+    /// a failed read or an intervening trigger still needs work. Preserve the actual pass cost.
+    @discardableResult
+    static func settleUnchanged(observedToken: String?) -> Bool {
+        guard isRescoreOwed, isOwedAfterCompletedPass,
+              maySettleDebt(capturedToken: observedToken, currentToken: currentOwedToken) else { return false }
+        UserDefaults.standard.set(false, forKey: owedKey)
+        UserDefaults.standard.set(false, forKey: owedAfterCompletedPassKey)
+        return true
+    }
+
     /// May a pass holding [capturedToken] settle the debt?
     ///
     /// Only if nothing newer was recorded while it ran. The bug in #1681 is that this question was never
@@ -205,7 +226,11 @@ enum RescoreBackgroundScheduler {
             // Record the debt BEFORE scheduling. Without this the background task wakes, finds nothing
             // marked owed, and returns having done nothing — the deferral would silently drop the work
             // rather than move it.
-            markRescoreOwed()
+            // A completed pass outvoted by history already has a durable request. Keep
+            // its proof so the wake can check for identical inputs instead of forcing.
+            if passInProgress || !isRescoreOwed || !isOwedAfterCompletedPass {
+                markRescoreOwed()
+            }
             log("re-score: deferred to a background task — \(reason)")
             schedule()
         case .run:

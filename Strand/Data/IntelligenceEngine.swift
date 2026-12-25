@@ -37,6 +37,7 @@ final class IntelligenceEngine: ObservableObject {
 
     @Published var results: [Computed] = []      // newest first
     @Published var computing = false
+    let historyRefresh = HistoryRefreshQueue()
     @Published var note: String?
 
     /// #899-A re-arm: a `force: true` recompute (a post-backfill rescore AppModel kicks off after a sync)
@@ -780,6 +781,7 @@ final class IntelligenceEngine: ObservableObject {
         // #2607: claim the pass before either store await can admit another MainActor caller.
         // Even a pass that exits through a gate must release the claim and honor a forced
         // trigger queued while that gate was suspended.
+        let observedOwedToken = RescoreBackgroundScheduler.currentOwedToken
         computing = true
         runningPassStart = DispatchTime.now().uptimeNanoseconds
         runningPassDays = maxDays
@@ -838,6 +840,9 @@ final class IntelligenceEngine: ObservableObject {
             // #2238: name the caller that actually skipped. This label was hardcoded while the post-offload
             // path was the only one opting in; the resume opts in now, and a skip reported under someone
             // else's name is the same wrong-caller trail #1538 lost three nights to.
+            if RescoreBackgroundScheduler.settleUnchanged(observedToken: observedOwedToken) {
+                diagnosticSink?("re-score: confirmed completed pass still current, cleared matching retry", nil)
+            }
             let skipped = triggerLabel ?? "post-offload"
             diagnosticSink?("re-score: trigger=\(skipped) newData=no — skipped (nothing changed since last run)", nil)
             return
@@ -893,7 +898,7 @@ final class IntelligenceEngine: ObservableObject {
         // state that skipped the capture and just cleared, which is exactly where #1681 lived. The
         // Kotlin post-offload gate makes the same point in its own words: "captured before the run,
         // written only on success".
-        let owedToken = RescoreBackgroundScheduler.markRescoreOwed(passStarting: true)
+        let owedToken = RescoreBackgroundScheduler.beginPass(observedToken: observedOwedToken)
         #if os(iOS)
         profile.refreshScoringInputs()
         #endif

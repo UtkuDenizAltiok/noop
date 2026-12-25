@@ -446,7 +446,7 @@ final class AppModel: ObservableObject {
         //
         // #755 COALESCE: a strap whose firmware segments a deep offload into many small HISTORY_COMPLETE
         // slices stamps `lastSyncedAt` once PER slice (BLEManager.exitBackfilling), seconds apart, for the
-        // whole multi-minute download. Without coalescing each slice fired refreshAfterCompletedBackfill()
+        // whole multi-minute download. Without coalescing each slice fired a separate refresh
         // , a full repo.refresh (~50 store reads) + analyzeRecent , and every one re-fired TodayView's
         // ~50-read loadAll, all contending with the backfill's bulk writes on the single-connection store.
         // On a heavy + actively-syncing history that stacked into a ~10s freeze. `.debounce` collapses the
@@ -459,9 +459,23 @@ final class AppModel: ObservableObject {
             .dropFirst()
             .compactMap { $0 }
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .handleEvents(receiveOutput: { [weak self] _ in
+                guard let self else { return }
+                self.intelligence.historyRefresh.receivedCompletion(scoring: self.intelligence.computing)
+            })
             .debounce(for: .seconds(2), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
-                Task { [weak self] in await self?.refreshAfterCompletedBackfill() }
+                guard let self else { return }
+                self.intelligence.historyRefresh.enqueue(scoring: self.intelligence.computing)
+                Task { [weak self] in await self?.drainCompletedBackfills() }
+            }
+            .store(in: &hrCancellables)
+
+        intelligence.$computing.dropFirst().filter { !$0 }
+            .sink { [weak self] _ in
+                // The published value is emitted in willSet. Resume only after it has landed.
+                Task { [weak self] in await self?.drainCompletedBackfills() }
             }
             .store(in: &hrCancellables)
 
@@ -783,13 +797,18 @@ final class AppModel: ObservableObject {
         #endif
     }
 
-    private func refreshAfterCompletedBackfill() async {
-        live.append(log: "Backfill: refreshing dashboard cache from completed sync")
-        await repo.refresh(days: 120)
+    private func drainCompletedBackfills() async {
+        await intelligence.historyRefresh.drain(scoring: { intelligence.computing }, refresh: {
+            live.append(log: "Backfill: refreshing dashboard cache from completed sync")
+            await repo.refresh(days: 120)
+        }, finish: { await finishCompletedBackfill() })
+    }
+
+    private func finishCompletedBackfill() async {
         // Score the freshly-offloaded raw data RIGHT NOW rather than waiting for the next 15-minute
         // analyzeRecent tick , otherwise a just-synced night's Charge / Effort / Rest can take up to
-        // 15 minutes to appear on a strap-only (no-import) dashboard. analyzeRecent no-ops if a tick is
-        // already running and refreshes the dashboard itself once the new scores persist. (PR #218)
+        // 15 minutes to appear on a strap-only (no-import) dashboard. The queue waits for any earlier scoring pass to finish
+        // before asking whether the latest transfer brought new data.
         // #1196/#1146: `skipIfUnchanged` gates THIS post-offload pass on the complete raw-input fingerprint — an empty/
         // duplicate offload (nothing new banked, common on a flapping link) skips the whole-window rescore
         // instead of churning it, which was surfacing as a Trends/streak "0 days" flicker. Only this

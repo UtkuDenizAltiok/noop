@@ -48,6 +48,112 @@ final class RescoreBackgroundSchedulerTests: XCTestCase {
         else { UserDefaults.standard.removeObject(forKey: key) }
     }
 
+    // MARK: - History arriving during a scoring pass
+
+    private typealias Scheduler = RescoreBackgroundScheduler
+
+    func testBurstBehindScoringRefreshesOnceAndSettlesOnlyAnUnchangedCompletedRetry() async {
+        let queue = HistoryRefreshQueue()
+        let first = Scheduler.markRescoreOwed(passStarting: true)
+        queue.receivedCompletion(scoring: true)
+        let retry = Scheduler.currentOwedToken
+        XCTAssertNotEqual(first, retry, "survive suspension before the trailing edge")
+        XCTAssertTrue(queue.updating)
+        for _ in 0..<100 {
+            queue.receivedCompletion(scoring: true)
+            queue.enqueue(scoring: true)
+            await queue.drain(scoring: { true }, refresh: { XCTFail() }, finish: { XCTFail() })
+        }
+        XCTAssertEqual(retry, Scheduler.currentOwedToken)
+        XCTAssertFalse(Scheduler.settleUnchanged(observedToken: retry))
+        XCTAssertFalse(Scheduler.markRescoreCompleted(seconds: 45, owedToken: first))
+        XCTAssertFalse(Scheduler.settleUnchanged(observedToken: first))
+        var reads = 0, finishes = 0
+        await queue.drain(scoring: { false }, refresh: { reads += 1 }, finish: {
+            finishes += 1
+            XCTAssertTrue(Scheduler.settleUnchanged(observedToken: retry))
+        })
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(finishes, 1)
+        XCTAssertFalse(queue.updating)
+        XCTAssertFalse(Scheduler.isRescoreOwed)
+        XCTAssertFalse(Scheduler.isOwedAfterCompletedPass)
+        XCTAssertEqual(Scheduler.lastCompletedPassSeconds, 45)
+        XCTAssertFalse(Scheduler.settleUnchanged(observedToken: retry))
+    }
+
+    func testNewHistoryDuringFingerprintSurvivesEarlierPassAndAStaleRetry() {
+        let observed = Scheduler.currentOwedToken
+        let newer = Scheduler.markRescoreOwed()
+        let earlier = Scheduler.beginPass(observedToken: observed)
+        XCTAssertNil(earlier)
+        XCTAssertEqual(Scheduler.currentOwedToken, newer)
+        XCTAssertNotNil(Scheduler.secondsSinceLastAttempt)
+        XCTAssertFalse(Scheduler.markRescoreCompleted(seconds: 33, owedToken: earlier))
+        let newest = Scheduler.markRescoreOwed()
+        XCTAssertFalse(Scheduler.settleUnchanged(observedToken: newer))
+        XCTAssertTrue(Scheduler.isRescoreOwed)
+        let interrupted = Scheduler.beginPass(observedToken: newest)
+        XCTAssertFalse(Scheduler.settleUnchanged(observedToken: interrupted))
+        XCTAssertTrue(Scheduler.isRescoreOwed)
+    }
+
+    func testAConcurrentEditAndNewBatchDuringRefreshWaitForBoth() async {
+        let queue = HistoryRefreshQueue()
+        queue.enqueue(scoring: false)
+        var busy = false
+        await queue.drain(scoring: { busy }, refresh: {
+            busy = true
+            queue.receivedCompletion(scoring: true)
+        }, finish: { XCTFail("still scoring") })
+        XCTAssertTrue(queue.updating)
+        XCTAssertTrue(Scheduler.isRescoreOwed)
+        busy = false
+        await queue.drain(scoring: { busy }, refresh: { XCTFail("still receiving") }, finish: { XCTFail() })
+        queue.enqueue(scoring: false)
+        var finished = false
+        await queue.drain(scoring: { busy }, refresh: {}, finish: { finished = true })
+        XCTAssertTrue(finished)
+        XCTAssertFalse(queue.updating)
+    }
+
+    func testTransfersDuringPublicationHaveOneTrailingRefreshAndNoParallelWriter() async {
+        let queue = HistoryRefreshQueue()
+        queue.enqueue(scoring: false)
+        var reads = 0, finishes = 0
+        await queue.drain(scoring: { false }, refresh: { reads += 1 }, finish: {
+            finishes += 1
+            if finishes == 1 {
+                for _ in 0..<30 {
+                    queue.receivedCompletion(scoring: false)
+                    queue.enqueue(scoring: false)
+                    await queue.drain(scoring: { false }, refresh: { XCTFail() }, finish: { XCTFail() })
+                }
+                XCTAssertTrue(queue.updating)
+            }
+        })
+        XCTAssertEqual(reads, 2)
+        XCTAssertEqual(finishes, 2)
+        XCTAssertFalse(queue.updating)
+        XCTAssertFalse(Scheduler.isRescoreOwed)
+    }
+
+    func testSpacedHistoryKeepsProofUntilForegroundChecksTheInputs() async {
+        let running = Scheduler.markRescoreOwed(passStarting: true)
+        let queue = HistoryRefreshQueue()
+        queue.enqueue(scoring: true)
+        XCTAssertFalse(Scheduler.markRescoreCompleted(seconds: 18, owedToken: running))
+        await queue.drain(scoring: { false }, refresh: {}, finish: {
+            await Scheduler.run(isBackground: true, log: { _ in }) { XCTFail("too soon") }
+        })
+        XCTAssertTrue(Scheduler.isRescoreOwed)
+        XCTAssertTrue(Scheduler.isOwedAfterCompletedPass)
+        await Scheduler.run(isBackground: false, log: { _ in }) {
+            XCTAssertTrue(Scheduler.settleUnchanged(observedToken: Scheduler.currentOwedToken))
+        }
+        XCTAssertFalse(Scheduler.isRescoreOwed)
+    }
+
     // MARK: - The durable mark
 
     /// A pass that starts owes a re-score until it finishes. The mark is what a LATER process reads to
