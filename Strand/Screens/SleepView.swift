@@ -3026,24 +3026,21 @@ private struct SleepFreshnessNote: View {
         let current = latestWakeTs.map {
             calendar.isDate(Date(timeIntervalSince1970: TimeInterval($0)), inSameDayAs: now)
         } ?? false
-        // AppModel intentionally waits two quiet seconds after HISTORY_COMPLETE before starting the
-        // scoring pass. Treat that debounce as calculation too; otherwise the banner can flash the final
-        // "wasn't detected" verdict between sync completion and `intelligence.computing` becoming true.
-        let calculationQueued = live.lastSyncedAt.map {
-            (0..<5).contains(now.timeIntervalSince1970 - $0)
-        } ?? false
+        // The shared monitor covers both the quiet tail and the actual local refresh.
         let status = resolveSleepFreshness(
             hasCurrentNight: current,
             morningReady: calendar.component(.hour, from: now) >= 6,
             syncing: history != nil || live.backfilling,
-            calculating: intelligence.computing || calculationQueued,
+            calculating: intelligence.computing,
             syncedSinceDayStart: (live.lastSyncedAt ?? 0) >= start.timeIntervalSince1970,
             syncFailed: live.lastSyncError != nil
         )
         switch status {
         case .syncing:
             let state = history ?? .receiving
-            DataPendingNote(title: state == .receiving ? "Syncing strap history…" : "Pending sync",
+            let title: LocalizedStringKey = state == .updating ? "Updating scores…"
+                : (state == .receiving ? "Syncing strap history…" : "Pending sync")
+            DataPendingNote(title: title,
                             message: LocalizedStringKey(state.message), symbol: "arrow.triangle.2.circlepath")
         case .calculating:
             DataPendingNote(title: "Calculating last night's sleep…",

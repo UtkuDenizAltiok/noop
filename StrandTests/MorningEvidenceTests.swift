@@ -92,6 +92,22 @@ extension MorningEvidenceTests {
         XCTAssertNil(notice(night: true))
     }
 
+    func testLatestScoresStayProvisionalUntilTheActualLocalRefreshEnds() {
+        func notice(connected: Bool = true, receiving: Bool = false, pending: Bool = false,
+                    failed: Bool = false, updating: Bool = true) -> MorningHistory? {
+            MorningHistory.resolve(whoop: true, connected: connected, receiving: receiving,
+                                   pending: pending, empty: false, failed: failed, hasNight: true,
+                                   updating: updating)
+        }
+        XCTAssertEqual(notice(receiving: true), .receiving)
+        XCTAssertEqual(notice(pending: true), .pending)
+        XCTAssertEqual(notice(pending: true, failed: true), .interrupted)
+        XCTAssertEqual(notice(), .updating)
+        XCTAssertEqual(notice(connected: false), .updating)
+        XCTAssertNil(notice(updating: false))
+        XCTAssertNil(notice(connected: false, updating: false))
+    }
+
     private func sampleNight(end: Int = 1_800_000_000, awake: Double = 60) -> Night {
         let row = CachedSleepSession(startTs: end - 8 * 3600, endTs: end, efficiency: nil,
                                      restingHr: nil, avgHrv: nil, stagesJSON: nil)

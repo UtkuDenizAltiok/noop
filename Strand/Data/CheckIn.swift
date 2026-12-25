@@ -156,6 +156,13 @@ enum CheckIn {
     // Diary estimates are optional and deliberately separate from measured sleep boundaries.
     enum Timing: String, Codable { case right, wrong, unsure }
 
+    /// The answer belongs to the displayed night. Avoid attaching scores from a
+    /// different device or dashboard revision if a sync finishes while the sheet is open.
+    struct Evidence: Equatable {
+        let device: String
+        let revision: Int
+    }
+
     struct Snapshot: Codable, Equatable {
         let capturedAt: Int
         let manual: Bool
@@ -168,6 +175,14 @@ enum CheckIn {
         let timing: Timing?
         let bedEstimate: Int?
         let upEstimate: Int?
+
+        func checked(shown: Evidence, saved: Evidence) -> Self {
+            guard shown != saved else { return self }
+            return Self(capturedAt: capturedAt, manual: manual, updating: true,
+                        charge: nil, rest: nil, stress: nil,
+                        shownStart: shownStart, shownEnd: shownEnd, timing: timing,
+                        bedEstimate: bedEstimate, upEstimate: upEstimate)
+        }
 
         var note: String? {
             guard let data = try? JSONEncoder().encode(self) else { return nil }

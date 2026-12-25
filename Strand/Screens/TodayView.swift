@@ -2355,7 +2355,7 @@ struct TodayView: View {
         }
         #endif
         if let currentHistory {
-            return ("Pending sync", "\(currentHistory.message)")
+            return (currentHistory == .updating ? "Updating scores…" : "Pending sync", "\(currentHistory.message)")
         }
         if selectedDayOffset == 0, d?.totalSleepMin == nil, lastScoredRecoveryDay != nil {
             return ("Waiting for last night's sleep",

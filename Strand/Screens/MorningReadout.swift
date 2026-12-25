@@ -85,20 +85,24 @@ enum MorningReadout {
 /// A connection (even a live pulse) says nothing about whether last night's records arrived.
 /// Rely on the collector's existing events. Never infer a firmware restriction from an empty sync.
 enum MorningHistory: Equatable {
-    case receiving, pending, empty, interrupted
+    case receiving, pending, empty, interrupted, updating
 
     static func resolve(whoop: Bool, connected: Bool, receiving: Bool, pending: Bool, empty: Bool,
-                        failed: Bool, hasNight: Bool) -> Self? {
-        guard whoop, connected else { return nil }
+                        failed: Bool, hasNight: Bool, updating: Bool = false) -> Self? {
+        guard whoop else { return nil }
+        // The local refresh can finish after the radio has disconnected.
+        guard connected else { return updating ? .updating : nil }
         if receiving { return .receiving }
         if !hasNight && empty { return .empty }
         if failed && (pending || !hasNight) { return .interrupted }
         if pending { return .pending }
-        return nil
+        return updating ? .updating : nil
     }
 
     var message: String {
         switch self {
+        case .updating:
+            return String(localized: "NOOP is checking the latest readings. Your scores may still change.")
         case .receiving:
             return String(localized: "Still syncing. Your scores may change as more of the night arrives.")
         case .pending:
@@ -118,27 +122,19 @@ struct MorningHistoryMonitor: View {
     @EnvironmentObject private var intelligence: IntelligenceEngine
     let hasNight: Bool
     @Binding var notice: MorningHistory?
-
-    private struct Input: Equatable {
-        let next: MorningHistory?
-        let connected: Bool
-        let computing: Bool
-    }
+    @State private var updating = false
 
     var body: some View {
         let next = MorningHistory.resolve(whoop: live.activeIsWhoop, connected: live.connected,
                                           receiving: live.backfilling, pending: live.historyPendingSync,
                                           empty: live.historySyncExperimental || live.sustainedEmptyOffload,
-                                          failed: live.lastSyncError != nil, hasNight: hasNight)
-        let input = Input(next: next, connected: live.activeIsWhoop && live.connected, computing: intelligence.computing)
-        Color.clear.frame(width: 0, height: 0).task(id: input) {
-            if notice == .receiving, input.connected, next != .receiving, next != .interrupted {
-                if input.computing { return }
-                // AppModel queues a calculation two seconds after HISTORY_COMPLETE.
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                                          failed: live.lastSyncError != nil, hasNight: hasNight,
+                                          updating: updating)
+        Color.clear.frame(width: 0, height: 0)
+            .onReceive(intelligence.historyRefresh.$updating.removeDuplicates()) { updating = $0 }
+            .task(id: next) {
+                guard !Task.isCancelled else { return }
+                if notice != next { notice = next }
             }
-            guard !Task.isCancelled else { return }
-            if notice != next { notice = next }
-        }
     }
 }

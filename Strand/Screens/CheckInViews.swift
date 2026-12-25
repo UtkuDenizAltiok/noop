@@ -17,6 +17,7 @@ struct CheckInSheet: View {
     /// The logical day the answers belong to (the journal's own convention: the night and day into this morning).
     let day: String
     let manual: Bool
+    let evidence: CheckIn.Evidence
     /// Last night as NOOP saw it (`CheckIn.lastNight`), when it saw one.
     let night: (blocks: [CachedSleepSession], times: SleepClockTimes.Times)?
     let onClose: (Outcome) -> Void
@@ -193,6 +194,11 @@ struct CheckInSheet: View {
         }
     }
 
+    private var scoresPending: Bool {
+        ble.state.backfilling || intelligence.computing || intelligence.historyRefresh.updating
+            || (ble.state.activeIsWhoop && ble.state.historyPendingSync)
+    }
+
     private func save() {
         guard complete, !saving else { return }
         saving = true
@@ -201,19 +207,20 @@ struct CheckInSheet: View {
             defer { saving = false }
             let now = Date()
             let days = repo.days
-            let busy = ble.state.backfilling || intelligence.computing
+            let busy = scoresPending
             let rest = await repo.exploreSeries(key: "sleep_performance", source: "my-whoop", days: 2)
             let stored = await repo.series(key: "stress", source: "my-whoop")
             let stress = StressModel(days: days, stored: stored)
             let snapshot = CheckIn.Snapshot(
                 capturedAt: Int(now.timeIntervalSince1970), manual: manual,
-                updating: busy || ble.state.backfilling || intelligence.computing,
+                updating: busy || scoresPending,
                 charge: days.last(where: { $0.day == day })?.recovery,
                 rest: rest.last(where: { $0.day == day })?.value,
                 stress: stress?.dayKey == day ? stress?.score : nil,
                 shownStart: night?.times.fellAsleep, shownEnd: night?.times.woke,
                 timing: timing, bedEstimate: CheckIn.diaryMinute(bedtime, timing: timing),
                 upEstimate: CheckIn.diaryMinute(getUp, timing: timing))
+                .checked(shown: evidence, saved: .init(device: repo.deviceId, revision: repo.refreshSeq))
             let rows = CheckIn.entries(day: day, answers: answers, snapshot: snapshot)
             guard !rows.isEmpty, let store = await repo.storeHandle(),
                   (try? await store.upsertJournal(rows, deviceId: Repository.journalDeviceId)) == rows.count else {
@@ -232,6 +239,7 @@ struct CheckInSheet: View {
 struct CheckInMorning: Identifiable {
     let day: String
     let manual: Bool
+    let evidence: CheckIn.Evidence
     let night: (blocks: [CachedSleepSession], times: SleepClockTimes.Times)?
     var id: String { day }
 }
@@ -259,13 +267,15 @@ struct CheckInPresenter: ViewModifier {
             }
             #if os(iOS)
             .fullScreenCover(item: $offered) { morning in
-                CheckInSheet(day: morning.day, manual: morning.manual, night: morning.night) { finish($0, day: morning.day) }
+                CheckInSheet(day: morning.day, manual: morning.manual, evidence: morning.evidence,
+                             night: morning.night) { finish($0, day: morning.day) }
                     .environmentObject(repo)
                     .environmentObject(intelligence)
             }
             #else
             .sheet(item: $offered) { morning in
-                CheckInSheet(day: morning.day, manual: morning.manual, night: morning.night) { finish($0, day: morning.day) }
+                CheckInSheet(day: morning.day, manual: morning.manual, evidence: morning.evidence,
+                             night: morning.night) { finish($0, day: morning.day) }
                     .environmentObject(repo)
                     .environmentObject(intelligence)
                     .frame(minWidth: 460, minHeight: 620)
@@ -297,6 +307,7 @@ struct CheckInPresenter: ViewModifier {
         let skipped = UserDefaults.standard.string(forKey: CheckIn.skippedDayKey) == today
         let snoozed = now.timeIntervalSince1970 < UserDefaults.standard.double(forKey: CheckIn.snoozedUntilKey)
         guard force || (CheckIn.offerHours.contains(minuteOfDay / 60) && !skipped && !snoozed) else { return }
+        let evidence = CheckIn.Evidence(device: repo.deviceId, revision: repo.refreshSeq)
         let answered = CheckIn.isComplete(await repo.nativeJournalAnswers(day: today))
         // Read from the store, not `repo.sleeps`: at launch that cache may not be filled yet. A strap-only
         // wearer's nights are the computed ones, so those are read when no imported night is there.
@@ -310,9 +321,10 @@ struct CheckInPresenter: ViewModifier {
                                            minuteOfDay: minuteOfDay, earliestMinute: earliest,
                                            skippedToday: skipped, snoozed: snoozed, answeredToday: answered)
         else { return }
-        guard offered == nil, scenePhase == .active else { return }
+        guard offered == nil, scenePhase == .active, repo.deviceId == evidence.device,
+              Repository.logicalDayKey(Date()) == today else { return }
         let night = CheckIn.lastNight(sessions, now: now, offsetSec: offset)
-        offered = CheckInMorning(day: today, manual: force, night: night)
+        offered = CheckInMorning(day: today, manual: force, evidence: evidence, night: night)
     }
 }
 

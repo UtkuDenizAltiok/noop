@@ -98,6 +98,26 @@ final class CheckInTests: XCTestCase {
         XCTAssertEqual(CheckIn.lastNight([edited], now: now, offsetSec: 0)?.times.fellAsleep, t - 24_000)
     }
 
+    func testRefreshOrReplacementDuringAnswerPreservesTheDiaryWithoutBlendingScores() {
+        let shown = CheckIn.Evidence(device: "first", revision: 3)
+        let snapshot = CheckIn.Snapshot(capturedAt: 40000, manual: false, updating: false,
+                                        charge: 65, rest: 70, stress: 0, shownStart: 1000, shownEnd: 38000,
+                                        timing: .wrong, bedEstimate: 30, upEstimate: 510)
+        XCTAssertEqual(snapshot.checked(shown: shown, saved: shown), snapshot)
+        for saved in [CheckIn.Evidence(device: "first", revision: 4), .init(device: "second", revision: 3)] {
+            let result = snapshot.checked(shown: shown, saved: saved)
+            XCTAssertTrue(result.updating)
+            XCTAssertNil(result.charge)
+            XCTAssertNil(result.rest)
+            XCTAssertNil(result.stress)
+            XCTAssertEqual(result.shownStart, 1000)
+            XCTAssertEqual(result.shownEnd, 38000)
+            XCTAssertEqual(result.timing, .wrong)
+            XCTAssertEqual(result.bedEstimate, 30)
+            XCTAssertEqual(result.upEstimate, 510)
+        }
+    }
+
     func testDiaryIsOptionalAndSeparateFromTheMeasuredWindow() throws {
         XCTAssertNil(CheckIn.diaryMinute(17, timing: .wrong))
         XCTAssertNil(CheckIn.diaryMinute(1440, timing: .wrong))
