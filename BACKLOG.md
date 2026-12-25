@@ -171,24 +171,22 @@ Item 9's storage discussion remains parked under
 A. **Background re-scoring (battery).** On the owner's phone (private logs and MetricKit) the 30-min spacing (#2612)
    with #2574/#2575 cut background re-scoring to about a third of its passes and CPU. A backgrounded pass costs ~8 s CPU against ~1.5 s in
    the foreground for the same work (every stage ~6×, same rows read; consistent with iOS's efficiency cores), so
-   CPU-seconds overstate background energy; iOS's own energy numbers are the better judge. Open: the fingerprint is
-   still the largest warm cost (25 %); keeping today's R-R window across passes (17 %) — with passes now ~2.5 an hour,
-   worth it only if a measurement says so. By-name GRDB reads ~4 %.
-   **Later logs (build 429):** about 24–32 CPU-s an hour. **New finding — queued duplicates:** an offload that completes while a pass runs is queued (#899-A) and,
-   when that pass ends, re-runs as a full `trigger=forced` pass with neither `skipIfUnchanged` nor the 30-min spacing
-   (`IntelligenceEngine.analyzeRecent`'s `defer` re-arm; `RescoreBackgroundPolicy.decide` exempts `passInProgress`
-   from spacing, #1681). Five such pairs on 2–3 Oct, ~40 CPU-s. Upstream PR #2646 (kavemang, merged 4 Oct at `f46671f6`) rewrites
-   that very block: recheck the finding on current upstream before considering routing the re-arm through
-   `RescoreBackgroundScheduler.run` when
-   backgrounded (debt recorded, settled by the next offload past the spacing). Live HR flushes move the
-   fingerprint every minute, so `newData=yes` nearly always and `skipIfUnchanged` alone would not help. Disk writes
-   of about 200 MB a day (MetricKit, two days
-   Sep) for a few MB of new rows: find what writes (strap log rewrites? WAL checkpoints?) before guessing.
+   CPU-seconds overstate background energy. Compare iOS's own energy numbers under similar conditions.
+   **25 Dec, build 446.** [The sync review](audits/sync-and-battery-2026-12-25.md) reproduced the
+   duplicate request while scoring. The old path could turn a passive completion into a forced pass
+   that ignored the usual spacing. The queue now keeps one pending refresh and returns to the scheduler.
+   A background refresh still owes a pass if its inputs changed. A recent live pulse alone can change
+   that signature. The new fingerprint query preserved all 16 columns and took 58–76% less CPU
+   on large synthetic histories. This is only one operation in the scoring pass.
+   **Still open.** Measure pass count, CPU, energy and writes per worn hour on comparable days.
+   Include relaunches, a night crossing midnight and the extra work of refreshing a long history.
+   Check the cost of retaining today's R-R window only if profiling still points there. Identify
+   the source of repeated disk writes before changing logging or WAL checkpoints.
    **7 Oct verified small optimisation:** [PR #2724](https://github.com/ryanbr/noop/pull/2724) computes resting-HR
    bins/diagnostic in one row walk, preserving the same results and gates. Seven alternating Swift `-O` trials:
    93.9–97.3% less CPU for dense eight-hour nights; 88.4% for sparse cadence. About **2.6 ms per night pair** saved,
    not a full-pass/phone-energy result. [Reproducible audit](audits/rhr-one-pass-2026-10-07/README.md).
-   This does not resolve the larger fingerprint, relaunch/config-invalidation or disk-write costs above/below.
+   Relaunch, configuration invalidation and write volume still need a separate measurement.
 B. **Cold passes: midnight and relaunches** (the owner's logs: a background relaunch cost about 58 s of CPU, its queued twin another
    34 s cold again — `configDropped(sleepConsistency)` after the first pass changed it — and midnight 34 s: about
    a third of a night's re-scoring CPU). The first pass after midnight reused 0 of 7 days (33 s CPU,

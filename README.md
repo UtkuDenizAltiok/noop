@@ -17,6 +17,7 @@ public `handbook` branch. Start with [AGENTS.md](AGENTS.md); it says what NOOP 1
 | Morning guidance, sleep charts, calibration and peer research | [25 December audit](audits/morning-evidence-2026-12-25.md) |
 | Seven open projects, steps and widgets | [Comparison](audits/seven-projects-2026-12-25.md) |
 | Corrected nights, step days, replacement straps, warnings and updates | [Measurements and release checks](audits/measurement-continuity-2026-12-25.md) |
+| Connection, history, battery and late sensor readings | [Sync and battery review](audits/sync-and-battery-2026-12-25.md) |
 | Audits with runnable evidence (public and synthetic data) | [`audits/`](audits/) |
 | Commands and helpers | [`tools/`](tools/) (`tools/retired/`: kept, no longer used) |
 

@@ -5,6 +5,15 @@ wake rescoring, naps, the sleep regularity index, workout minutes from heart rat
 [State](../STATE.md). The sections below are the design record and how each step was built; "Ground rules and how to
 work" holds the practical recipes.
 
+## When history has just arrived, iPhone 446
+
+A live pulse says the band is sending heart rate. A time restored at launch tells the wearer when a
+previous transfer finished. Neither proves that a missing night has arrived. Today and Sleep distinguish
+a transfer from a calculation. Keep a provisional message while the app refreshes the dashboard after
+the last batch. Reuse an existing calculation and let a later transfer request one more refresh when
+needed. See the [transfer tests](../audits/sync-and-battery-2026-12-25.md#transfer-completion-and-work-in-flight)
+and the [check-in contract](lab.md#what-a-report-can-establish).
+
 ## Returning after time away, iPhone 442
 
 Today distinguishes an empty profile from one with prior sleep beyond the baseline window. Show the

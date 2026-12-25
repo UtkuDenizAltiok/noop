@@ -1,5 +1,18 @@
 # History
 
+- **25 Dec — sync completion, battery estimates and late sensor readings.**
+  [The review](audits/sync-and-battery-2026-12-25.md) compares seven projects and includes runnable
+  database checks. A synthetic recharge exposed a tail of 69 hours and 20 minutes missing from the
+  old read. The new query kept the latest valid level. Apple now separates a restored sync time from
+  a transfer, preserves pending work and groups repeated refreshes. Both platforms update Stress on
+  late intervals or movement and keep dashboard readings with the active band. The two stress
+  implementations agreed on 4,096 cases. Full local checks, a temporary iPhone walkthrough,
+  [Android CI](https://github.com/UtkuDenizAltiok/noop/actions/runs/51849007507) and all main checks
+  passed after three Swift jobs received a Mac on retry. The [shared build](https://github.com/UtkuDenizAltiok/noop/actions/runs/51849007329)
+  delivered iPhone 446, universal Mac 202 and Android 561 from `483d21b78`. Verified all five
+  downloads and the public feed at `35ed5c3b0`. Cleared generated build products. Radio performance
+  and battery life still need a live band.
+
 - **25 Dec — corrected nights, step days, strap changes and restored releases.**
   [The review](audits/measurement-continuity-2026-12-25.md) follows the corrected interval through
   the session, Charge and baseline. The original eight-pass replay went from six disagreements to zero.

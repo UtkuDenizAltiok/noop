@@ -17,17 +17,25 @@ developer ZIP after a few nights. Keep personal files and their findings private
 [public release procedure](WORKFLOW.md#4-public-builds-for-android-macos-and-iphone) for everyone.
 
 **[Shared testing release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest), 25 Dec.**
-The verified [GitHub build](https://github.com/UtkuDenizAltiok/noop/actions/runs/51831608693) contains
-iPhone 445, universal Mac 201, Android 560 in regular and debug variants and the Lift Log template.
+The verified [GitHub build](https://github.com/UtkuDenizAltiok/noop/actions/runs/51849007329) contains
+iPhone 446, universal Mac 202, Android 561 in regular and debug variants and the Lift Log template.
 Install over the existing iPhone app in AltStore with the same Apple ID. Keep the widget. Open NOOP
 once after installing. Older versions need the direct link. These builds now check this release page
 using the platform's own build number. Windows runs developer tests only.
 
-All four app downloads were rebuilt from `8e721e53a`. The AltStore entry, main, public tag and
-release target are at `41201121a`. The only follow-up change was the exact hosted size. All five
-public downloads and the public feed matched the verified files. GitHub Actions works again.
+All four app downloads were rebuilt from `483d21b78`. The AltStore entry, main, public tag and
+release target are at `35ed5c3b0`. The follow-up change updated just the byte counts in the feed.
+The five public downloads and the public AltStore feed matched the verified files. The temporary
+simulator and reproducible compiler output were removed.
 
-The [latest review](audits/measurement-continuity-2026-12-25.md) covers corrected sleep and heart
+The [latest review](audits/sync-and-battery-2026-12-25.md) reviews connection and history handling
+alongside seven other projects. The app now uses the newest valid battery readings, refreshes Stress on
+late movement or beats, and keeps dashboard readings with the active band. On Apple devices, a burst
+of transfers shares a refresh. A saved timestamp no longer starts a new scoring job. A check-in
+keeps the offered night and drops mixed scores when a refresh intervenes. Keep the 30-minute
+background spacing. Hardware reconnection, background delivery and energy use remain unmeasured.
+
+The [preceding review](audits/measurement-continuity-2026-12-25.md) covers corrected sleep and heart
 readings, the step day, changing straps and high heart rate alerts. An explicit sleep edit now
 recomputes the affected heart readings before Charge and later baselines when the underlying samples
 are available. A morning estimate stays separate. Calibration on iPhone is now per stored source.
@@ -59,10 +67,12 @@ a single empty transfer.
 ### Open work, in order
 
 1. **Sync, steps and sleep feedback**
-   - Since build 442, NOOP dates carried readings and avoids stale guidance. Apple Today and Sleep mark active and
-     pending transfers using known state. Check coverage after a disconnect or restart and through the
-     next completed computation. Extend a tested rule to every reader, including morning check-ins,
-     notifications, widgets and Android. A live pulse and a successful transfer are separate observations.
+   - [Build 446](audits/sync-and-battery-2026-12-25.md) separates a saved transfer time from a new
+     completion. Today, Sleep and optional check-ins now include the dashboard refresh after transfer.
+     Follow an interrupted or empty transfer through a restart, especially on the widget, notifications
+     and Android. A live pulse and a successful transfer are separate observations. Retain the current
+     radio timings until there is comparable on-band evidence. Check actual battery discharge and phone
+     energy separately. The synthetic timing covers a single database read.
    - The older-day issue is now [reproduced](features/steps.md). A blind rescale can corrupt partial days.
      Check strap changes and original factor provenance before any write. Preserve incomplete and imported
      days. Keep daily steps strap-only. Leave walking thresholds unchanged.
@@ -115,7 +125,8 @@ Work only on the next owner message. From the app checkout run `bash dist/tools/
 Start with an offered export or phone symptom, especially whether a fresh disconnected interval subsequently
 appears in history on a WHOOP 5.0. No extra export is required.
 
-Otherwise follow one known, synthetic disconnect through the history transfer, app restart and the
-next full scoring pass. Trace what Today, Sleep, the morning check-in and the widget can actually
-know at each step. A pulse alone does not establish that the saved data arrived. Keep developer
-exports optional. See the [synthetic regression commands](audits/measurement-continuity-2026-12-25.md#delivery-and-repeatability).
+Otherwise replay a quiet disconnect over midnight with synthetic records. Send one empty completion
+and then an actual history fill. Check the widget and notification text against the dated records
+at each stage. Repeat after a restart. A pulse alone does not establish that saved history arrived.
+Keep developer exports optional. See the [transfer tests](audits/sync-and-battery-2026-12-25.md)
+and [measurement regressions](audits/measurement-continuity-2026-12-25.md#delivery-and-repeatability).
