@@ -568,66 +568,14 @@ fun TodayScreen(
     var showHostedEditor by remember { mutableStateOf(false) }
     var enabledHostedCards by remember { mutableStateOf(HostedCardPrefs.enabled(context)) }
 
-    // The pinned "Your cards" values (Stress / Fitness age / Vitality), surfaced on Today so the buried
-    // Explore features sit on the home screen (#582). The same merged resolvedSeries reads their detail
-    // screens use; null simply renders a dash on that card. Mirror the iOS Today lane's stressToday /
-    // fitnessAgeToday / vitalityToday loads (last resolved value over all history). Loaded off the main
-    // thread; re-read as the data grows.
-    // #849: seed from the ViewModel cache so a re-mount restores the pinned-card numbers instead of flashing
-    // dashes while the heavy history-wide read is (now) skipped for unchanged data.
-    var stressToday by remember { mutableStateOf(viewModel.todayStressCache) }
-    var fitnessAgeToday by remember { mutableStateOf(viewModel.todayFitnessAgeCache) }
-    var vo2maxToday by remember { mutableStateOf(viewModel.todayVo2maxCache) }
-    var vitalityToday by remember { mutableStateOf(viewModel.todayVitalityCache) }
-    LaunchedEffect(days) {
-        // #849 re-mount guard: skip the whole-history scan when `days` is content-identical to the last load
-        // (data class hashCode is a stable structural signature). The marker + cached values live on the
-        // long-lived ViewModel, so a tab-return / post-import re-mount restores the numbers without re-reading.
-        val sig = days.hashCode()
-        if (viewModel.todayCardsLoadedSig == sig) return@LaunchedEffect
-        // Read each pinned card from the SAME source its own detail screen reads, the proven path that
-        // already shows real numbers there (and the resolution iOS's exploreSeries uses). Stress is derived
-        // from the imported strap data (StressScreen reads "my-whoop"); Fitness age + Vitality are
-        // NOOP-COMPUTED weekly scores the IntelligenceEngine writes under "<activeStrapId>-noop". Read them
-        // through the computed UNION (active strap's sibling + canonical "my-whoop-noop"), the same helper
-        // HealthScreen uses — a hardcoded "my-whoop-noop" misses a live-BLE strap's "whoop-<mac>-noop" (#349).
-        // Take the latest value (series are day-ascending), null → the card shows a dash, never a fabricated number.
-        // #753: build the SAME StressModel the detail screen (StressScreen) shows and take `model.score`,
-        // rather than the stress series' last banked row. StressModel.build prefers today's stored stress row
-        // but otherwise DERIVES today's score from the live `days` RHR/HRV baseline; the old `.lastOrNull()`
-        // read returned the latest *banked* day, so on a day with no stored stress row the pinned card sat on
-        // yesterday's number (e.g. "2") while the detail page moved on. Reading the stored series the same way
-        // StressScreen does (day → value, clamped 0–3) and feeding the same `days` ties the two together; both
-        // recompute off `days`, so the pinned card stays in sync. null (no usable signal) keeps the honest
-        // "Calibrating" placeholder, matching StressScreen's empty state.
-        // OFF the main thread. This reads the stress series over ALL history and then builds a model
-        // that is O(n) across it, and a LaunchedEffect body runs on the UI thread, so on an install with
-        // a long history it was holding frames on the home screen. The three reads below it are indexed
-        // single-row lookups and are left as they are.
-        stressToday = runCatching {
-            withContext(Dispatchers.Default) {
-                val stored = viewModel.repo.metricSeries("my-whoop", "stress", "0000-01-01", "9999-12-31")
-                    .associate { it.day to it.value.coerceIn(0.0, 3.0) }
-                StressModel.build(days, stored)?.score
-            }
-        }.getOrNull()
-        fitnessAgeToday = runCatching {
-            viewModel.repo.latestMetricComputedUnion(viewModel.activeStrapId, "fitness_age")?.value
-        }.getOrNull()
-        vo2maxToday = runCatching {
-            viewModel.repo.latestMetricComputedUnion(viewModel.activeStrapId, "vo2max_est")?.value
-        }.getOrNull()
-        vitalityToday = runCatching {
-            viewModel.repo.latestMetricComputedUnion(viewModel.activeStrapId, "vitality")?.value
-        }.getOrNull()
-        // Cache the computed triple + signature so a later re-mount with unchanged data restores them and
-        // short-circuits the history-wide read above.
-        viewModel.todayStressCache = stressToday
-        viewModel.todayFitnessAgeCache = fitnessAgeToday
-        viewModel.todayVo2maxCache = vo2maxToday
-        viewModel.todayVitalityCache = vitalityToday
-        viewModel.todayCardsLoadedSig = sig
-    }
+    // A replacement strap must never inherit the previous strap's cached cards.
+    val cardSource by viewModel.activeStrapIdFlow.collectAsStateWithLifecycle()
+    val readings by viewModel.dashboardReadings.collectAsStateWithLifecycle()
+    val currentCards = readings?.takeIf { it.source == effectiveActiveStrapId(cardSource, viewModel.deviceId) }
+    val stressToday = currentCards?.stress?.score
+    val fitnessAgeToday = currentCards?.fitnessAge
+    val vo2maxToday = currentCards?.vo2max
+    val vitalityToday = currentCards?.vitality
 
     // #713, strap battery runtime estimate ("~X left") for the Data-sources battery row. The battery lane
     // banks a SoC time series; here we read it and run the SHARED BatteryEstimator (the iOS twin computes the

@@ -52,7 +52,7 @@ class HrFingerprintTest {
             assertEquals("v5|h0:0|p0|r0|x0|g0|s0|e0|o0|t0|z0|w50|w70|tagged0|w4history0|registry", fingerprint(db))
 
             db.createStatement().use { sql ->
-                sql.executeUpdate("INSERT INTO hrSample(ts) VALUES (1000)")
+                sql.executeUpdate("INSERT INTO hrSample(deviceId, ts) VALUES ('strap', 1000)")
                 sql.executeUpdate("INSERT INTO rrInterval DEFAULT VALUES")
                 sql.executeUpdate("INSERT INTO rrInterval DEFAULT VALUES")
                 sql.executeUpdate("INSERT INTO gravitySample DEFAULT VALUES")
@@ -63,7 +63,7 @@ class HrFingerprintTest {
 
     private fun createFingerprintTables(db: Connection) {
         db.createStatement().use { sql ->
-            sql.execute("CREATE TABLE hrSample(ts INTEGER NOT NULL)")
+            sql.execute("CREATE TABLE hrSample(deviceId TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY(deviceId, ts))")
             sql.execute("CREATE TABLE rrInterval(srcChannel INTEGER, tsSuspect INTEGER)")
             sql.execute("CREATE TABLE pairedDevice(id TEXT, brand TEXT, model TEXT, status TEXT)")
             listOf(

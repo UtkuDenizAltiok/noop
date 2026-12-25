@@ -743,18 +743,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var todayFooterCache: TodayFooterState? = null
 
     /**
-     * #849: the same re-mount guard for Today's pinned "Your cards" reads (Stress / Fitness age / Vitality),
-     * which scan the whole metric history. Signature + last-computed values are cached on the ViewModel so a
-     * re-mount restores them and skips the redundant reload, exactly like the footer above. `null` = not yet
-     * loaded this process; the cached triple is restored into the screen's local state on first composition.
-     */
-    var todayCardsLoadedSig: Int? = null
-    var todayStressCache: Double? = null
-    var todayFitnessAgeCache: Double? = null
-    var todayVitalityCache: Double? = null
-    var todayVo2maxCache: Double? = null
-
-    /**
      * Recent daily metrics (newest last), backing the Today grid + illness watch.
      * MERGED: imported "my-whoop" rows win per day; on-device computed "my-whoop-noop"
      * rows (from [IntelligenceEngine]) gap-fill, so recovery/strain/sleep populate from
@@ -768,6 +756,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Vitality windows) keeps its data. Same oldest-first ordering as before.
         repository.recentDaysMergedFlow(deviceId)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // Share the indexed, day-bounded read across Today and Stress. Let Room signal
+    // series-only writes and drop the subscription when neither screen is visible.
+    internal val dashboardReadings: StateFlow<DashboardReadings?> = observeDashboardReadings(
+        devices = activeStrapIdFlow.map { effectiveActiveStrapId(it, deviceId) },
+        daysFor = { id -> if (id == deviceId) recentDays else repository.recentDaysMergedFlow(id) },
+        rowsFor = repository::dashboardReadingsFlow,
+    ).flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), null)
 
     /**
      * #2525: the Charge baselines (HRV, resting HR, respiration) resolved with the engine's own rule from the

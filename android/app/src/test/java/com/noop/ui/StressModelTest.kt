@@ -35,6 +35,37 @@ class StressModelTest {
     }
 
     @Test
+    fun invalidStoredValuesAndMissingVitalsCannotInventAStressBand() {
+        val d = "2026-07-02"
+        val bad = day(d, 0, Double.NaN)
+        for (v in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, -1.0, 3.01)) {
+            assertNull(StressModel.build(listOf(bad), mapOf(d to v)))
+        }
+        val prior = day("2026-07-01", 0, -1.0)
+        assertNull(StressModel.build(listOf(prior, day(d, 62, 51.0)), emptyMap()))
+        for (v in listOf(0.0, 3.0)) {
+            val model = requireNotNull(StressModel.build(listOf(bad), mapOf(d to v)))
+            assertEquals(v, model.score, 0.0)
+            assertNull(model.rhrToday)
+            assertNull(model.hrvToday)
+        }
+    }
+
+    @Test
+    fun invalidRowDoesNotReplaceRealStressOrDistortItsBaseline() {
+        val latest = day("2026-07-02", 62, 51.0)
+        val rows = listOf(day("2026-06-29", 53, 66.0), day("2026-06-30", 59, 58.0))
+        val expected = requireNotNull(StressModel.build(rows + latest, emptyMap()))
+        val actual = requireNotNull(StressModel.build(rows + listOf(
+            day("2026-07-01", -1, Double.POSITIVE_INFINITY), latest, day("2026-07-03", 0, 0.0),
+        ), mapOf("2026-07-03" to 90.0)))
+        assertEquals(expected.score, actual.score, 1e-12)
+        assertEquals(expected.fullTrend.size, actual.fullTrend.size)
+        assertEquals(6.0, actual.rhrDelta!!, 0.0)
+        assertEquals(-11.0, actual.hrvDelta!!, 0.0)
+    }
+
+    @Test
     fun noVitalsAnywhereStillCalibrates() {
         // Genuine cold start: no day has RHR/HRV and nothing stored -> honestly calibrating (null).
         val days = (1..5).map { day("2026-07-0$it", rhr = null, hrv = null) }

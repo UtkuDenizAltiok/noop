@@ -29,6 +29,37 @@ final class StressModelCarryTests: XCTestCase {
                         "a vitals-less today must carry the last day with RHR/HRV, not calibrate")
     }
 
+    func testInvalidStoredValuesAndMissingVitalsCannotInventAStressBand() {
+        let d = "2026-07-02"
+        let bad = day(d, rhr: 0, hrv: .nan)
+        for value in [Double.nan, .infinity, -.infinity, -1, 3.01] {
+            XCTAssertNil(StressModel(days: [bad], stored: [(d, value)]))
+        }
+        let prior = day("2026-07-01", rhr: 0, hrv: -1)
+        XCTAssertNil(StressModel(days: [prior, day(d, rhr: 62, hrv: 51)], stored: []))
+        for value in [0.0, 3.0] {
+            let model = StressModel(days: [bad], stored: [(d, value)])
+            XCTAssertEqual(model?.score, value)
+            XCTAssertNil(model?.rhrToday)
+            XCTAssertNil(model?.hrvToday)
+        }
+    }
+
+    func testInvalidRowDoesNotReplaceRealStressOrDistortItsBaseline() throws {
+        let latest = day("2026-07-02", rhr: 62, hrv: 51)
+        let rows = [day("2026-06-29", rhr: 53, hrv: 66), day("2026-06-30", rhr: 59, hrv: 58)]
+        let expected = try XCTUnwrap(StressModel(days: rows + [latest], stored: []))
+        let actual = try XCTUnwrap(StressModel(days: rows + [
+            day("2026-07-01", rhr: -1, hrv: .infinity), latest,
+            day("2026-07-03", rhr: 0, hrv: 0)
+        ], stored: [("2026-07-03", 90)]))
+        XCTAssertEqual(actual.score, expected.score, accuracy: 1e-12)
+        XCTAssertEqual(actual.dayKey, "2026-07-02")
+        XCTAssertEqual(actual.fullTrend.count, expected.fullTrend.count)
+        XCTAssertEqual(actual.rhrDelta, 6)
+        XCTAssertEqual(actual.hrvDelta, -11)
+    }
+
     func testNoVitalsAnywhereStillCalibrates() {
         // Genuine cold start: no day has RHR/HRV and nothing stored → honestly calibrating (nil).
         let days = (1...5).map { day("2026-07-0\($0)", rhr: nil, hrv: nil) }

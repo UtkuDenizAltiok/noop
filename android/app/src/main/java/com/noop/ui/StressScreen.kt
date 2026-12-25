@@ -101,7 +101,11 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun StressScreen(vm: AppViewModel, onBreathe: () -> Unit = {}) {
-    val days by vm.recentDays.collectAsStateWithLifecycle()
+    val publishedSource by vm.activeStrapIdFlow.collectAsStateWithLifecycle()
+    val source = effectiveActiveStrapId(publishedSource, vm.deviceId)
+    val readings by vm.dashboardReadings.collectAsStateWithLifecycle()
+    val current = readings?.takeIf { it.source == source }
+    val model = current?.stress
 
     // #698: the liquid day-of-sky backdrop is gated on the same "Day-cycle background" setting as Today,
     // so turning it off falls back to the flat theme canvas on every liquid screen alike.
@@ -109,37 +113,24 @@ fun StressScreen(vm: AppViewModel, onBreathe: () -> Unit = {}) {
     val showDayCycleBackground = remember { NoopPrefs.showDayCycleBackground(context) }
     val skyBehindCards = remember { NoopPrefs.skyBehindCards(context) }
 
-    // Stored daily "stress" values (0–3), keyed by day. Loaded once per device; the
-    // metricSeries store is the Android analogue of the macOS `repo.series(key:source:)`.
-    // We pull a wide range so the whole history is covered.
-    var stored by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
-    var storedLoaded by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        val rows = StressLoadCancellation.read {
-            vm.repo.metricSeries("my-whoop", "stress", "0000-01-01", "9999-12-31")
-        }.orEmpty()
-        stored = rows.associate { it.day to it.value.coerceIn(0.0, 3.0) }
-        storedLoaded = true
-    }
-
     // Today's intraday stress read (hourly timeline + sustained-high flag), from the day's
     // banked HR + R-R via the SAME 0–3 proxy the daily score uses. Null until the read
     // completes; DaytimeStress.Result.EMPTY when the day has no usable intraday HR.
-    var daytime by remember { mutableStateOf<DaytimeStress.Result?>(null) }
-    var daytimeUsesPersonalBaseline by remember { mutableStateOf(false) }
+    var daytime by remember(source) { mutableStateOf<DaytimeStress.Result?>(null) }
+    var daytimeUsesPersonalBaseline by remember(source) { mutableStateOf(false) }
     // ADDITIVE, on-demand advanced readouts, computed live from the SAME day's R-R the daytime
     // timeline already reads. These do NOT feed the 0..3 score or the timeline; they are two extra,
     // clearly-labelled HRV lenses surfaced in their own card. Each stays null when its engine's
     // span/beat gate is not met. Faithful twin of the iOS StressView readouts.
-    var stressIndex by remember { mutableStateOf<StressIndex.Components?>(null) }
-    var freqHrv by remember { mutableStateOf<HrvFreqDomain.Bands?>(null) }
+    var stressIndex by remember(source) { mutableStateOf<StressIndex.Components?>(null) }
+    var freqHrv by remember(source) { mutableStateOf<HrvFreqDomain.Bands?>(null) }
     // #2144: on the SAME interval the Today card and the widget score on, and gated the same way.
     // This used to read once, on open, which is why the screen happened to be the fresher of the two
     // when the report was filed: it had simply been opened later. Refreshing only the card would have
     // moved the disagreement rather than ended it, since a screen left open would then be the stale
     // one. Both surfaces now age at the same rate, which is the actual ask in the report.
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    androidx.compose.runtime.LaunchedEffect(vm.activeStrapId, lifecycleOwner) {
+    androidx.compose.runtime.LaunchedEffect(source, lifecycleOwner) {
         // Guarded on a witness as WIDE as the read it stands in front of. `loadDaytimeCore` fetches
         // hrSamplesUnion, rrIntervalsUnion and gravitySamplesUnion, so a gate keyed on the active strap
         // alone is narrower than what it guards: a backfill landing today's rows under an alias id
@@ -158,12 +149,11 @@ fun StressScreen(vm: AppViewModel, onBreathe: () -> Unit = {}) {
                 val nowSeconds = System.currentTimeMillis() / 1000L
                 val window = stressLocalDayWindowContaining(nowSeconds, ZoneId.systemDefault())
                 val fingerprint = StressLoadCancellation.read {
-                    vm.repo.hrUnionFingerprint(vm.activeStrapId, window.fromEpochSecond, nowSeconds)
+                    vm.repo.hrUnionFingerprint(source, window.fromEpochSecond, nowSeconds)
                 }
                 // A failed fingerprint reads as "cannot tell", which loads rather than skips: being
                 // wrong about this costs one pass, being wrong the other way freezes the screen.
                 if (fingerprint == null || fingerprint != lastHrFingerprint) {
-                    lastHrFingerprint = fingerprint
                     // TWO phases, so the chart is not held behind work it does not use (#2181). The
                     // scoring pass publishes first and the line can draw; the two optional HRV lenses,
                     // which live in their own card and include a Lomb-Scargle periodogram over the whole
@@ -171,7 +161,8 @@ fun StressScreen(vm: AppViewModel, onBreathe: () -> Unit = {}) {
                     // the LaunchedEffect's main thread, which is what made this a frozen screen instead
                     // of a slow one.
                     val personal = NoopPrefs.stressPersonalBaseline(context)
-                    val core = runCatching { loadDaytimeCore(vm, personal) }.getOrNull()
+                    val core = StressLoadCancellation.read { loadDaytimeCore(vm, source, personal) }
+                    if (core != null) lastHrFingerprint = fingerprint
                     daytime = core?.daytime ?: DaytimeStress.Result.EMPTY
                     daytimeUsesPersonalBaseline = core?.usesPersonalBaseline == true
                     val beats = core?.rr.orEmpty()
@@ -187,10 +178,6 @@ fun StressScreen(vm: AppViewModel, onBreathe: () -> Unit = {}) {
             }
         }
     }
-
-    // Rebuild the model only when the inputs (days, stored) actually change — the
-    // derivation is O(n) over the full history, so we memoize on the inputs.
-    val model = remember(days, stored) { StressModel.build(days, stored) }
 
     LazyScreenScaffold(
         title = uiString(R.string.l10n_stress_screen_stress_bad33342),
@@ -209,7 +196,7 @@ fun StressScreen(vm: AppViewModel, onBreathe: () -> Unit = {}) {
             model != null -> StressContent(
                 model, daytime, daytimeUsesPersonalBaseline, stressIndex, freqHrv, onBreathe,
             )
-            !storedLoaded -> item { StressLoading() }
+            current == null -> item { StressLoading() }
             else -> item { StressEmpty() }
         }
     }
@@ -247,6 +234,7 @@ private data class DaytimeCore(
  */
 private suspend fun loadDaytimeCore(
     vm: AppViewModel,
+    source: String,
     personalBaseline: Boolean,
 ): DaytimeCore = withContext(Dispatchers.Default) {
     val nowSeconds = System.currentTimeMillis() / 1000L
@@ -254,22 +242,22 @@ private suspend fun loadDaytimeCore(
     val todayWindow = stressLocalDayWindowContaining(nowSeconds, zone)
     val from = todayWindow.fromEpochSecond
     val tzOffsetSeconds = zone.rules.getOffset(Instant.ofEpochSecond(nowSeconds)).totalSeconds.toLong()
-    val hr = vm.repo.hrSamplesUnion(vm.activeStrapId, from, nowSeconds, limit = 200_000)
+    val hr = vm.repo.hrSamplesUnion(source, from, nowSeconds, limit = 200_000)
     if (hr.size < DaytimeStress.minHourHrSamples) {
         return@withContext DaytimeCore(DaytimeStress.Result.EMPTY, emptyList(), false)
     }
-    val rr = vm.repo.rrIntervalsUnion(vm.activeStrapId, from, nowSeconds, limit = 200_000)
+    val rr = vm.repo.rrIntervalsUnion(source, from, nowSeconds, limit = 200_000)
     // Wrist accelerometer for the motion gate: an ambulatory hour is EXERTION, not stress, so it is
     // masked rather than scored (DaytimeStress). Same repo read as R-R; empty on hardware or imports
     // with no gravity, which is exactly the "no masking, prior behaviour" degradation.
-    val gravity = vm.repo.gravitySamplesUnion(vm.activeStrapId, from, nowSeconds, limit = 200_000)
+    val gravity = vm.repo.gravitySamplesUnion(source, from, nowSeconds, limit = 200_000)
     // Score against the PERSONAL cross-day baseline only when the user opted in (#463) AND enough worn
     // history exists (DaytimeBaselines.scoringMode is the degradation gate); else the day's own calm
     // hours (DayRelative, the default). The trailing-history reads happen only past the HR-count guard
     // above and only while the toggle is ON, so the default read is byte-identical to before. Twin of
     // the shared iOS DaytimeStressMode resolver.
     val mode = selectedDaytimeStressMode(
-        vm.repo, vm.activeStrapId, todayWindow.day, zone, personalBaseline,
+        vm.repo, source, todayWindow.day, zone, personalBaseline,
     )
     // includeTimeline: the SLIDING read, so the screen's line moves in half-hours instead of stepping
     // through whole clock hours (#2144). The scored unit is still a full hour; this only decides how
@@ -333,7 +321,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.StressContent(
     // #2535: THREE states, not two. `daytime` is null only while the read is still running, and this used
     // to render nothing in that case, so a fold that takes seconds looked exactly like a day with no data.
     // The reporter described it as "detail page shows nothing, 15 secs later the data appears". The screen's
-    // existing `StressLoading` is wired to `storedLoaded`, which flips almost immediately; the expensive read
+    // existing `StressLoading` is wired to the dashboard read, which flips almost immediately; the expensive read
     // is this one, and it had no affordance at all.
     when {
         daytime == null -> item { StressDaytimeLoading(modifier = Modifier.staggeredAppear(2)) }
@@ -1717,8 +1705,13 @@ internal class StressModel private constructor(
             // of calibrating, the same last-night carry every other Today vital uses. The predicate mirrors
             // the storedToday||derived gate below, so an imported stress-only latest day is still honored
             // (not skipped). Falls back to the last row when no day has any signal (cold start).
+            // Mirror StressView. A real zero Stress is valid. Missing heart readings
+            // cannot move the baseline or select a more recent day.
+            fun DailyMetric.rhr() = restingHr?.takeIf { it > 0 }
+            fun DailyMetric.hrv() = avgHrv?.takeIf { it.isFinite() && it > 0.0 }
+            fun saved(day: String) = stored[day]?.takeIf { it in 0.0..3.0 }
             val idx = days.indexOfLast {
-                it.restingHr != null || it.avgHrv != null || stored.containsKey(it.day)
+                it.rhr() != null || it.hrv() != null || saved(it.day) != null
             }.let { if (it >= 0) it else days.size - 1 }
             if (idx < 0) return null   // no days at all
             val today = days[idx]
@@ -1727,19 +1720,19 @@ internal class StressModel private constructor(
             // against its own recent past rather than itself.
             val baseline = if (idx > 0) days.subList(0, idx).takeLast(30) else emptyList()
 
-            val rhrBase = baseline.mapNotNull { it.restingHr?.toDouble() }
-            val hrvBase = baseline.mapNotNull { it.avgHrv }
+            val rhrBase = baseline.mapNotNull { it.rhr()?.toDouble() }
+            val hrvBase = baseline.mapNotNull { it.hrv() }
 
             val meanRHR = mean(rhrBase)
             val sdRHR = std(rhrBase, meanRHR)
             val meanHRV = mean(hrvBase)
             val sdHRV = std(hrvBase, meanHRV)
 
-            val rhrT = today.restingHr?.toDouble()
-            val hrvT = today.avgHrv
+            val rhrT = today.rhr()?.toDouble()
+            val hrvT = today.hrv()
 
             val derivedAvailable = (rhrT != null && meanRHR != null) || (hrvT != null && meanHRV != null)
-            val storedToday = stored[today.day]
+            val storedToday = saved(today.day)
             if (storedToday == null && !derivedAvailable) return null
 
             val derivedToday: Double? = if (derivedAvailable) {
@@ -1759,13 +1752,13 @@ internal class StressModel private constructor(
             // z-score derivation against the SAME baseline so the line is comparable.
             val pts = ArrayList<TrendPoint>()
             for (d in days) {
-                val v = stored[d.day]
+                val v = saved(d.day)
                 if (v != null) {
-                    pts.add(TrendPoint(d.day, v.coerceIn(0.0, 3.0)))
+                    pts.add(TrendPoint(d.day, v))
                     continue
                 }
-                val dRHR = d.restingHr?.toDouble()
-                val dHRV = d.avgHrv
+                val dRHR = d.rhr()?.toDouble()
+                val dHRV = d.hrv()
                 if ((dRHR == null || meanRHR == null) && (dHRV == null || meanHRV == null)) continue
                 pts.add(TrendPoint(d.day, squash(rawScore(dRHR, meanRHR, sdRHR, dHRV, meanHRV, sdHRV))))
             }
@@ -1788,7 +1781,7 @@ internal class StressModel private constructor(
                 score = s,
                 band = band,
                 explanation = explanation,
-                rhrToday = today.restingHr,
+                rhrToday = today.rhr(),
                 hrvToday = hrvT,
                 rhrDelta = rhrDelta,
                 hrvDelta = hrvDelta,

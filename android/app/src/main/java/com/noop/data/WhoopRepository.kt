@@ -892,6 +892,11 @@ class WhoopRepository(
     fun importedDailyUnionFlow(activeStrapId: String, from: String, to: String): Flow<List<DailyMetric>> =
         unionDaysFlow(importedSourceIds(activeStrapId).map { dao.dailyMetricsRangeFlow(it, from, to) })
 
+    internal fun dashboardReadingsFlow(active: String, firstDay: String, lastDay: String): Flow<List<MetricSeriesRow>> {
+        val sources = computedSourceIds(active)
+        return dao.dashboardReadingsFlow(sources.first(), sources.getOrNull(1), active, firstDay, lastDay)
+    }
+
     fun metricSeriesComputedUnionFlow(
         activeStrapId: String,
         key: String,

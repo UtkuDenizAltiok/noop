@@ -9,6 +9,22 @@ import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+// One subscription per visible dashboard. Bound Stress to the same day window as the
+// chart. Seek only the last row of each weekly series, even with years of imported data.
+internal const val DASHBOARD_READINGS_SQL = """
+    WITH targets(source, metric) AS (
+        VALUES (:primaryId, 'fitness_age'), (:primaryId, 'vo2max_est'), (:primaryId, 'vitality'),
+               (:fallbackId, 'fitness_age'), (:fallbackId, 'vo2max_est'), (:fallbackId, 'vitality')
+    )
+    SELECT m.* FROM targets t CROSS JOIN metricSeries m
+    WHERE m.deviceId = t.source AND m.key = t.metric AND m.day = (
+        SELECT MAX(d.day) FROM metricSeries d WHERE d.deviceId = t.source AND d.key = t.metric
+    )
+    UNION ALL
+    SELECT * FROM metricSeries WHERE deviceId IN (:active, 'my-whoop')
+        AND key = 'stress' AND day BETWEEN :firstDay AND :lastDay
+"""
+
 // The primary key is (deviceId, ts). Seek each source's last sample, including retired and
 // unregistered sources. MAX(ts) alone walks all samples. Count each tagged channel once and
 // subtract only suspect=1 so NULL stays usable. A single statement keeps all reads consistent.
@@ -1111,6 +1127,11 @@ interface WhoopDao : DeviceRegistryDao {
      *  materializing the whole series for a `.lastOrNull()`. */
     @Query("SELECT * FROM metricSeries WHERE deviceId = :deviceId AND key = :key ORDER BY day DESC LIMIT 1")
     suspend fun latestMetricSeriesRow(deviceId: String, key: String): MetricSeriesRow?
+
+    @Query(DASHBOARD_READINGS_SQL)
+    fun dashboardReadingsFlow(
+        primaryId: String, fallbackId: String?, active: String, firstDay: String, lastDay: String,
+    ): Flow<List<MetricSeriesRow>>
 
     /** Delete one projected day for a key (used when a Lab Book reading's last numeric value
      *  for a (markerKey, day) cell is removed). Swift LabMarkerStore.reprojectCells delete branch. */

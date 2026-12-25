@@ -1096,9 +1096,9 @@ struct StressModel {
     /// Build from oldest→newest daily metrics plus any stored "stress" series.
     /// Returns nil only when there is no usable signal at all.
     init?(days: [DailyMetric], stored: [(day: String, value: Double)]) {
-        // Stored values keyed by day, clamped to 0–3.
+        // Retain only readings on the stored 0–3 scale. Never turn malformed data into an extreme.
         let storedByDay: [String: Double] = Dictionary(
-            stored.map { ($0.day, min(max($0.value, 0), 3)) },
+            stored.filter { (0...3).contains($0.value) }.map { ($0.day, $0.value) },
             uniquingKeysWith: { _, b in b }
         )
 
@@ -1108,8 +1108,12 @@ struct StressModel {
         // calibrating, the same last-night carry every other Today vital uses. The predicate mirrors the
         // storedToday||derived gate below, so an imported stress-only latest day is still honored (not
         // skipped). Falls back to the last row when no day has any signal (cold start).
+        // A missing vital cannot move the baseline or select the latest day.
+        // Zero is a valid stored Stress score, but not a usable overnight heart reading.
+        func rhr(_ d: DailyMetric) -> Int? { d.restingHr.flatMap { $0 > 0 ? $0 : nil } }
+        func hrv(_ d: DailyMetric) -> Double? { d.avgHrv.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } }
         guard let idx = days.lastIndex(where: {
-            $0.restingHr != nil || $0.avgHrv != nil || storedByDay[$0.day] != nil
+            rhr($0) != nil || hrv($0) != nil || storedByDay[$0.day] != nil
         }) ?? days.indices.last
         else { return nil }   // no days at all
         let today = days[idx]
@@ -1118,16 +1122,16 @@ struct StressModel {
         // against its own recent past rather than itself.
         let baseline = idx > 0 ? Array(days[0..<idx].suffix(30)) : []
 
-        let rhrBase = baseline.compactMap { $0.restingHr }.map(Double.init)
-        let hrvBase = baseline.compactMap { $0.avgHrv }
+        let rhrBase = baseline.compactMap(rhr).map(Double.init)
+        let hrvBase = baseline.compactMap(hrv)
 
         let meanRHR = StressMath.mean(rhrBase)
         let sdRHR   = StressMath.std(rhrBase, mean: meanRHR)
         let meanHRV = StressMath.mean(hrvBase)
         let sdHRV   = StressMath.std(hrvBase, mean: meanHRV)
 
-        let rhrT = today.restingHr.map(Double.init)
-        let hrvT = today.avgHrv
+        let rhrT = rhr(today).map(Double.init)
+        let hrvT = hrv(today)
 
         // Resolve today's score: prefer a stored value, else derive.
         let derivedAvailable = (rhrT != nil && meanRHR != nil) || (hrvT != nil && meanHRV != nil)
@@ -1147,7 +1151,7 @@ struct StressModel {
         self.hrvSpread = sdHRV
         self.score = s
         self.band = StressBand(score: s)
-        self.rhrToday = today.restingHr
+        self.rhrToday = rhr(today)
         self.hrvToday = hrvT
         self.rhrDelta = (rhrT != nil && meanRHR != nil) ? (rhrT! - meanRHR!) : nil
         self.hrvDelta = (hrvT != nil && meanHRV != nil) ? (hrvT! - meanHRV!) : nil
@@ -1168,8 +1172,8 @@ struct StressModel {
                 pts.append(TrendPoint(date: date, value: v))
                 continue
             }
-            let dRHR = d.restingHr.map(Double.init)
-            let dHRV = d.avgHrv
+            let dRHR = rhr(d).map(Double.init)
+            let dHRV = hrv(d)
             guard (dRHR != nil && meanRHR != nil) || (dHRV != nil && meanHRV != nil) else { continue }
             let r = StressMath.rawScore(
                 rhrToday: dRHR, meanRHR: meanRHR, sdRHR: sdRHR,
