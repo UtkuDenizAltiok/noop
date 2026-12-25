@@ -2004,77 +2004,10 @@ object IntelligenceEngine {
         )
         val keptStarts = persistSleepAfterCorrections(repo, importedDeviceId, computedId, sleepRows,
             editedRows, corrections, scoredNights)
-        // ── Overlap-aware banked-sleep heal (#899) ────────────────────────────────────────────────────
-        // An unstable strap clock re-banks the SAME night under a shifted timebase, so successive passes
-        // detect it at shifted bounds and the upsert above lands a SECOND row beside the stale one (the
-        // (deviceId, startTs) key differs, and sleep has no delete-reinsert reconcile like dailyMetric /
-        // workout). Collapse the window's stored sessions with the overlap rule, treating the rows THIS
-        // pass just banked as the bank-recency witness (the strap's current timebase), and delete the
-        // stale copies. Scoped to sessions whose wake day lies inside the [oldestDay, newestDay] daily
-        // reconcile window: exactly the days this pass re-scored/evicted, so a session row is never
-        // deleted out from under a daily row the pass did not refresh. Edited rows are never dropped.
-        // Mirrors the Swift analyzeRecent heal.
-        // #1248: heal EVERY device that banks sleep in this window, not just `computedId`. A live source
-        // (an Oura ring) banks its OWN hypnogram under its device id; a night re-banked there accumulates
-        // overlapping copies the computedId-only heal never saw — and, worse, those un-healed ring rows are
-        // re-read as `providedSleep` and re-detected every pass, so one night ballooned to 14 rows / 9
-        // "naps". Dedup each device's rows AMONG THEMSELVES and delete stale copies under that SAME id
-        // (deleteSleepSessionRowOnly deletes under the row's own deviceId), never across ids, so a survivor
-        // is never orphaned under an id the day-owner read skips. `freshStarts` (this pass's computed bank
-        // witness) is handed ONLY to the computedId sweep; every other id falls back to longest-wins, the
-        // read-side dedup's own default. It used to be passed to every id on the claim that it "only
-        // matches the computedId rows" — false on an Oura day, where the pass's sessions ARE the ring's
-        // `providedSleep` rows with `startTs` copied verbatim. The ring row the pass had READ was then
-        // ranked "fresh" in the ring's own sweep and outranked every fuller re-serve the ring banked while
-        // the pass was in flight (hours, when the OS suspends the app between the read and this heal): on
-        // 09-19/20 the heal deleted the 598-min full night one second after it landed and kept the 337-min
-        // row read at 04:14, so the day ended at 04:48 instead of 08:21. `SleepSessionDedup.healWitness` is
-        // the one shared rule (twin of Swift's). Sorted for a deterministic order. Mirrors the Swift
-        // analyzeRecent heal.
-        val healDeviceIds = healDeviceIds(computedId, candidatePriorities.map { it.first })
-        // Compact shape of a row for the #1284 heal log — the two measures that adjudicate WHICH copy is
-        // fuller (stage-segment count + decoded JSON length), in the SAME format as the dup-gen diagnostic
-        // (dupGenShape) so the two lines parse identically. Window + shape counts only, never stage content
-        // or vitals; the strap log stays local and is shared only when the user exports it (as dup-gen does).
-        fun sleepShape(s: SleepSession): String {
-            val json = s.stagesJSON ?: ""
-            val segs = json.split("\"stage\"").size - 1
-            return "[${s.startTs} -> ${s.endTs}] min=${(s.endTs - s.effectiveStartTs) / 60} segs=$segs json=${json.length}"
-        }
-        val healDropped = ArrayList<SleepSession>()
-        for (healId in healDeviceIds) {
-            val storedSessions = repo.sleepSessionsForDevice(healId, windowStart, nowSeconds, 4000)
-            val healable = storedSessions.filter {
-                AnalyticsEngine.dayString(it.endTs, tzOffsetSeconds) in oldestDay..newestDay
-            }
-            val witness = SleepSessionDedup.healWitness(healId, computedId, keptStarts)
-            val sweep = SleepSessionDedup.dedupe(healable, freshStarts = witness)
-            // Row-only delete: the user-facing deleteSleepSession writes a #33 dismissal tombstone, which
-            // would overlap the SURVIVING night's window and permanently suppress its re-detection.
-            for (stale in sweep.dropped) {
-                repo.deleteSleepSessionRowOnly(stale)
-                // #1284: log which copy was dropped and which survived, so the corpus can confirm the heal
-                // keeps the fuller / end-correct row (the survivor the collapse resolved this stale into).
-                val survivor = sweep.kept.firstOrNull { SleepSessionDedup.isDuplicate(it, stale) }
-                if (survivor != null) {
-                    diag("Dedup(#1284): dropped ${sleepShape(stale)} kept ${sleepShape(survivor)} - heal")
-                }
-            }
-            healDropped.addAll(sweep.dropped)
-        }
-        // #1284: log the sweep ALWAYS, even at zero removals — a heal that collapsed rows was previously
-        // silent (the line below only fired on a non-empty drop), so from the strap log alone it was
-        // indistinguishable from never having run. Counts only, no PII. Twin of the Swift line.
-        diag(
-            "Dedup(#899): swept ${healDeviceIds.size} device id(s), removed " +
-                "${healDropped.size} overlapping duplicate session(s).",
+        val droppedCount = reconcileStoredSleep(
+            repo, computedId, candidatePriorities, keptStarts,
+            windowStart, nowSeconds, tzOffsetSeconds, oldestDay, newestDay, diag,
         )
-        if (healDropped.isNotEmpty()) {
-            diag(
-                "Dedup(#899): removed ${healDropped.size} overlapping duplicate sleep " +
-                    "session(s) re-banked under a shifted strap timebase; re-scoring the affected days.",
-            )
-        }
         // #2187 data-safety invariant: analytics reconciliation must never delete grandfathered detected
         // history and no longer inserts fresh generic rows. Only write real rows whose missing metrics were
         // enriched above. Turning detection off, a partial stream, or a failed/cancelled pass is therefore
@@ -2096,7 +2029,7 @@ object IntelligenceEngine {
         rescoreManualWorkouts(repo, profile, importedDeviceId, maxHROverride, nowSeconds,
             measuredResting, effortMethod)
 
-        return out to healDropped.size
+        return out to droppedCount
     }
 
     private suspend fun persistFitnessVitalityAndSteps(
@@ -2687,6 +2620,93 @@ object IntelligenceEngine {
             .filterNot { it.startTs in editedKeys }
         IntelligencePersistence.persistDetectedSleepDetails(repo, computedId, sleepKept, scoredNights)
         return sleepKept.mapTo(HashSet()) { it.startTs }
+    }
+
+    /** Reconcile stored copies only within this pass's rescored days. Returns the number of stale rows. */
+    private suspend fun reconcileStoredSleep(
+        repo: WhoopRepository,
+        computedId: String,
+        candidatePriorities: List<Pair<String, Int>>,
+        keptStarts: Set<Long>,
+        windowStart: Long,
+        nowSeconds: Long,
+        tzOffsetSeconds: Long,
+        oldestDay: String,
+        newestDay: String,
+        diag: (String) -> Unit,
+    ): Int {
+        // ── Overlap-aware banked-sleep heal (#899) ────────────────────────────────────────────────────
+        // An unstable strap clock re-banks the SAME night under a shifted timebase, so successive passes
+        // detect it at shifted bounds and the upsert above lands a SECOND row beside the stale one (the
+        // (deviceId, startTs) key differs, and sleep has no delete-reinsert reconcile like dailyMetric /
+        // workout). Collapse the window's stored sessions with the overlap rule, treating the rows THIS
+        // pass just banked as the bank-recency witness (the strap's current timebase), and delete the
+        // stale copies. Scoped to sessions whose wake day lies inside the [oldestDay, newestDay] daily
+        // reconcile window: exactly the days this pass re-scored/evicted, so a session row is never
+        // deleted out from under a daily row the pass did not refresh. Edited rows are never dropped.
+        // Mirrors the Swift analyzeRecent heal.
+        // #1248: heal EVERY device that banks sleep in this window, not just `computedId`. A live source
+        // (an Oura ring) banks its OWN hypnogram under its device id; a night re-banked there accumulates
+        // overlapping copies the computedId-only heal never saw — and, worse, those un-healed ring rows are
+        // re-read as `providedSleep` and re-detected every pass, so one night ballooned to 14 rows / 9
+        // "naps". Dedup each device's rows AMONG THEMSELVES and delete stale copies under that SAME id
+        // (deleteSleepSessionRowOnly deletes under the row's own deviceId), never across ids, so a survivor
+        // is never orphaned under an id the day-owner read skips. `freshStarts` (this pass's computed bank
+        // witness) is handed ONLY to the computedId sweep; every other id falls back to longest-wins, the
+        // read-side dedup's own default. It used to be passed to every id on the claim that it "only
+        // matches the computedId rows" — false on an Oura day, where the pass's sessions ARE the ring's
+        // `providedSleep` rows with `startTs` copied verbatim. The ring row the pass had READ was then
+        // ranked "fresh" in the ring's own sweep and outranked every fuller re-serve the ring banked while
+        // the pass was in flight (hours, when the OS suspends the app between the read and this heal): on
+        // 09-19/20 the heal deleted the 598-min full night one second after it landed and kept the 337-min
+        // row read at 04:14, so the day ended at 04:48 instead of 08:21. `SleepSessionDedup.healWitness` is
+        // the one shared rule (twin of Swift's). Sorted for a deterministic order. Mirrors the Swift
+        // analyzeRecent heal.
+        val healDeviceIds = healDeviceIds(computedId, candidatePriorities.map { it.first })
+        // Compact shape of a row for the #1284 heal log — the two measures that adjudicate WHICH copy is
+        // fuller (stage-segment count + decoded JSON length), in the SAME format as the dup-gen diagnostic
+        // (dupGenShape) so the two lines parse identically. Window + shape counts only, never stage content
+        // or vitals; the strap log stays local and is shared only when the user exports it (as dup-gen does).
+        fun sleepShape(s: SleepSession): String {
+            val json = s.stagesJSON ?: ""
+            val segs = json.split("\"stage\"").size - 1
+            return "[${s.startTs} -> ${s.endTs}] min=${(s.endTs - s.effectiveStartTs) / 60} segs=$segs json=${json.length}"
+        }
+        var droppedCount = 0
+        for (healId in healDeviceIds) {
+            val storedSessions = repo.sleepSessionsForDevice(healId, windowStart, nowSeconds, 4000)
+            val healable = storedSessions.filter {
+                AnalyticsEngine.dayString(it.endTs, tzOffsetSeconds) in oldestDay..newestDay
+            }
+            val witness = SleepSessionDedup.healWitness(healId, computedId, keptStarts)
+            val sweep = SleepSessionDedup.dedupe(healable, freshStarts = witness)
+            // Row-only delete: the user-facing deleteSleepSession writes a #33 dismissal tombstone, which
+            // would overlap the SURVIVING night's window and permanently suppress its re-detection.
+            for (stale in sweep.dropped) {
+                repo.deleteSleepSessionRowOnly(stale)
+                // #1284: log which copy was dropped and which survived, so the corpus can confirm the heal
+                // keeps the fuller / end-correct row (the survivor the collapse resolved this stale into).
+                val survivor = sweep.kept.firstOrNull { SleepSessionDedup.isDuplicate(it, stale) }
+                if (survivor != null) {
+                    diag("Dedup(#1284): dropped ${sleepShape(stale)} kept ${sleepShape(survivor)} - heal")
+                }
+            }
+            droppedCount += sweep.dropped.size
+        }
+        // #1284: log the sweep ALWAYS, even at zero removals — a heal that collapsed rows was previously
+        // silent (the line below only fired on a non-empty drop), so from the strap log alone it was
+        // indistinguishable from never having run. Counts only, no PII. Twin of the Swift line.
+        diag(
+            "Dedup(#899): swept ${healDeviceIds.size} device id(s), removed " +
+                "$droppedCount overlapping duplicate session(s).",
+        )
+        if (droppedCount > 0) {
+            diag(
+                "Dedup(#899): removed $droppedCount overlapping duplicate sleep " +
+                    "session(s) re-banked under a shifted strap timebase; re-scoring the affected days.",
+            )
+        }
+        return droppedCount
     }
 
     private fun editedCycleDaily(
