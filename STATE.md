@@ -1,6 +1,6 @@
 # State
 
-Updated **15 Dec 2026**. Current facts and unfinished work only; finished work is in [History](HISTORY.md).
+Updated **25 Dec 2026**. Current facts and unfinished work only; finished work is in [History](HISTORY.md).
 
 ## Now
 
@@ -16,18 +16,21 @@ each requested session. No scheduled work, reminders or deadline for a new file.
 developer ZIP after a few nights. Keep personal files and their findings private. Use the
 [public release procedure](WORKFLOW.md#4-public-builds-for-android-macos-and-iphone) for everyone.
 
-**[Shared testing release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest).**
-The Android release APK, debug APK, universal Mac ZIP, [iPhone build 441](https://github.com/UtkuDenizAltiok/noop/releases/download/testing-latest/NOOP-ios-unsigned-v13.0.0.ipa)
-and Lift Log spreadsheet belong together. Update in place on iPhone. No action for anyone already using 441.
-The iPhone and Mac apps use Apple code at `a1ef6f69c`. The packaging and download guides are at `3b7baf774`.
-Main, the release target and the public tag all point to that commit. All five public downloads and the
-AltStore source matched the checked files on 15 Dec.
-Android APKs are retained from `d0b8954e` with identical Android source and build steps. Windows runs developer
-tests only. The AltStore source lists the rolling build. The in-app update check still targets the original
-project. Use the shared page until both app checks can be migrated and tested.
+**[Shared testing release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest), 25 Dec.**
+The iPhone IPA is build 442 and the universal Mac ZIP is build 199. Install over the existing app on iPhone
+with the same Apple ID. Both APKs and Lift Log remain on the same page. Windows runs developer tests only.
+The Apple packages use `dee705e90`. The AltStore entry, main, public tag and release target are at `3469915f8`.
+All five public downloads and the public feed matched the checked files. The in-app update check still targets
+the original project. Use the shared page until both app checks can be migrated and tested.
 
-- GitHub Actions declined both the testing build and Android CI with HTTP 422 on 15 Dec despite reporting
-  enabled. Retry Android CI before Kotlin work. No Android device test was run.
+The [morning review](audits/morning-evidence-2026-12-25.md) covers the simulator, public sleep data,
+step history and sources. Prioritize improvements to existing features. There was no hardware or firmware
+test. A live pulse alone cannot tell whether saved history syncs. Avoid drawing a firmware conclusion from
+a single empty transfer.
+
+- GitHub Actions declined the testing build and Android CI with HTTP 422 on 25 Dec despite reporting
+  enabled. The APKs retain their original code and build inputs from `d0b8954e`. No Android runtime test.
+  Retry Android CI before Kotlin work.
 - **What 13.0.0 holds beyond 12.0.0:** Simple mode v6 (steps 1–7), the high heart rate warning, the developer loop
   (morning check-in, developer export), the sleep onset and the wake rescoring (PSG-measured), "fell asleep / woke",
   the nap questions, one sleep need (own or automatic by age), the Sleep Regularity Index in Rest, the week's WHO
@@ -37,31 +40,25 @@ project. Use the shared page until both app checks can be migrated and tested.
 
 0. **Corrected sleep times and heart metrics** (14 Dec). In both implementations of `sleepEditedDaily`,
    edited sleep fields can coexist with heart metrics from the original interval. See the acceptance test in
-   [the review](audits/whoop5-2026-12-14/README.md). A controlled Swift replay now reproduces the disagreement in the session, persisted daily row, Charge and next baseline inputs across two writes. See the [experiment](audits/whoop5-2026-12-14/feedback.md#following-a-manual-edit-through-charge). The production fix is still open.
-1. **Sync, steps and sleep feedback** (separate verified changes):
-   - **Sleep screen on return.** The simulator reproduced a missing-night banner above a prominent old
-     Rest score. Its date appears much lower down. The light theme also leaves the verdict nearly invisible
-     on the faded background. Label the score with its own date and check contrast with the banner present.
-     See [the demo walk](audits/demo-walk-2026-12-15.md) for a separate time-in-bed discrepancy.
-   - **Older step counts.** The recent pass defaults to 21 days. Follow [Steps](features/steps.md) item 3.
-     Test the mixed factors before any backfill. Keep daily steps strap-only. Item 4 was reviewed privately. Leave the walking thresholds unchanged.
-   - **A night shown before its data has arrived.** After about 20 hours in which NOOP could not run, the strap's
-     history came in one burst; a re-score in the middle of it showed the first block of a fragmented night as the
-     whole night, and the full night replaced it minutes later, after `HISTORY_COMPLETE`. A figure shown as final
-     that changes minutes later is Engineering rule 3 in small: keep a night provisional ("Still syncing") while the
-     history that covers it is still arriving, through one gate every reader uses (the same idea as Steps item 2).
+   [the review](audits/whoop5-2026-12-14/README.md). A controlled Swift replay now reproduces the disagreement in the session, persisted daily row, Charge and next baseline inputs across two writes. See the [experiment](audits/whoop5-2026-12-14/feedback.md#following-a-manual-edit-through-charge). The [additional probe](audits/morning-evidence-2026-12-25.md#a-sleep-edit-with-sparse-beats-a-nap-or-late-data) covers late and sparse inputs, a nap and an import on the same clock. The production fix is still open.
+1. **Sync, steps and sleep feedback**
+   - Build 442 dates carried readings and avoids stale guidance. Apple Today and Sleep mark active and
+     pending transfers using known state. Check coverage after a disconnect or restart and through the
+     next completed computation. Extend a tested rule to every reader, including morning check-ins,
+     notifications, widgets and Android. A live pulse and a successful transfer are separate observations.
+   - The older-day issue is now [reproduced](features/steps.md). A blind rescale can corrupt partial days.
+     Check strap changes and original factor provenance before any write. Preserve incomplete and imported
+     days. Keep daily steps strap-only. Leave walking thresholds unchanged.
 2. **F11, one-decimal parity** (cosmetic): 97 Swift and 80 Kotlin sites print one-decimal figures; at a value just
    under a half (0.15 is stored as 0.1499…) Swift's `%.1f` and Java's `String.format` can print different last
    digits. No score or stored value is affected; the iPhone shows the Swift side. Pair the shared figures, one
    rounding helper per platform with an oracle, Android first where only its text differs. The site list is
    regenerated with `grep -rn '%.1f'` over the app targets and `android/app/src/main`.
-3. **Full-view fixes that used to wait for the original maintainers** (now ordinary NOOP work, each its own change,
-   both platforms where the code exists; details in [Simple mode](features/simple-mode.md) → Design v5 findings):
-   F1 (readiness says "Still learning your baseline" every morning before the night syncs), F13 (with no row for
-   today the readiness verdict reads an older night), F2 (a carried score captioned "Last night" when older), F3
-   (Health's recovery contributors repeat the Charge drivers with another baseline), F5 (the Sleep ring's "of 100"
-   faint on the light face), F6 (Stress chips truncated at phone width), F16 (the wrist-alerts switch does not cover
-   heart-rate-zone coaching), F18 (Live Sessions' background tick), F21 (the sleep trend's average).
+3. **Full-view follow-up.** Repeat F1, F13, F2 and F5 on Android and check the remaining surfaces against
+   the Apple [dated-reading changes](audits/morning-evidence-2026-12-25.md). F3 (Health's different
+   contributor baseline), F6 (Stress chip truncation), F16 (wrist-alert settings), F18 (Live Sessions
+   background ticking) and F21 (sleep trend average) remain to be checked. See
+   [Simple mode](features/simple-mode.md) for the v5 findings.
 4. **The Android twin of Simple mode** and `noop.simpleMode` in the `.noopbak` whitelist on both platforms
    (Simple mode is iOS-only today). Large; plan it in steps like v6.
 5. **The handbook's old history (owner's choice).** The pages on GitHub are clean since 27 Nov, but the `handbook`
@@ -89,11 +86,19 @@ project. Use the shared page until both app checks can be migrated and tested.
 - **Calibration update** builds on the November draft `e2552574`. The local branch `codex/step-calibration` is merged into `main` at the same commit.
 - **On the owner's Mac:** `~/Developer/noop/` holds `app/` (main), `handbook/` (this branch; linked as
   `app/dist`), `noop-private-utku/` (his private files, never published; its `README.md` lists them; reached as
-  `handbook/private`), `datasets/` (PhysioNet sleep-accel, BIDMC and selected AAUWSS 1.1 files). Build products and logs: `~/Library/Caches/noop-handbook/`.
+  `handbook/private`), `datasets/` (Sleep-Accel, BIDMC, selected AAUWSS 1.1 files and BIDSleep 1.0.1 labels). Build products and logs: `~/Library/Caches/noop-handbook/`.
   The simulator is "iPhone 18 Pro". Toolchain: Xcode 27.2, XcodeGen, gh, Python 3.12.
 
 ## Next safe action
 
-On the next owner message, start with any new phone symptom or offered file. Otherwise run `bash dist/tools/checkpoint.sh status --net` from the app. Verify the shared tag against main and distinguish the commit used for each package.
-Run `bash dist/tools/night-lab/run.sh --demo --count 3` then `bash dist/tools/sleep-edit/run.sh --require-consistent` (currently fails) and `bash dist/tools/sleep-edit/run.sh --clipped-inputs` (diagnostic control passes).
-Trace both platforms from the raw scan through the baseline fold before daily scoring. Build matching fixtures including sparse beats, a nap, imported data and a late sync. A daily-only adjustment would still leave stale session and baseline inputs. No new export is required for this work.
+Work only on the next owner message. From the app checkout run `bash dist/tools/checkpoint.sh status --net`.
+Start with an offered export or phone symptom, especially whether a fresh disconnected interval subsequently
+appears in history on a WHOOP 5.0. No extra export is required.
+
+Otherwise retry Android CI and trace the [manual sleep edit](audits/whoop5-2026-12-14/feedback.md#following-a-manual-edit-through-charge).
+Run `bash dist/tools/night-lab/run.sh --demo --count 3` followed by
+`bash dist/tools/sleep-edit/run.sh --require-consistent` (known failure) and
+`bash dist/tools/sleep-edit/run.sh --clipped-inputs` (diagnostic control passes).
+Run `bash dist/tools/sleep-edit/run.sh --scenarios` and port the sparse, late, nap and imported controls to Kotlin.
+Use both cached and fresh raw inputs through session persistence and the baseline fold. A daily-only adjustment would still leave stale session and
+baseline inputs. Keep scoring code unchanged until both implementations can be tested.

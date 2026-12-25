@@ -5,6 +5,15 @@ wake rescoring, naps, the sleep regularity index, workout minutes from heart rat
 [State](../STATE.md). The sections below are the design record and how each step was built; "Ground rules and how to
 work" holds the practical recipes.
 
+## Returning after time away, iPhone 442
+
+Today distinguishes an empty profile from one with prior sleep beyond the baseline window. Show the
+last recorded date and a useful next action. Use the selected calendar day for readiness and steps,
+date each carried overnight reading, and defer morning advice while the connected strap is delivering
+history. A prior night may remain visible in Sleep with its date. A saved reminder keeps its own time.
+An undated stage order cannot be inferred from totals. See the [evidence and limits](../audits/morning-evidence-2026-12-25.md).
+The scoring rules and recorded signals are unchanged.
+
 ## Where v6 began: Simple mode v6, the most user-friendly NOOP
 
 **Utku's direction, 14 Nov 2026 (rule in [Rules](../RULES.md#settled-decisions)):** Simple mode was only *simpler*

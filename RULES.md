@@ -47,6 +47,9 @@ migrations) and are not repeated here. Feature rules live with their feature in 
   every credit stay. Our 17 pull requests on the original repository are left as they are (not closed, not
   updated). Work that used to wait for the original maintainers (the F-fixes for the full view, the Android twin
   of Simple mode) is now ordinary NOOP work (Backlog).
+- **Improve existing features first (25 Dec 2026).** Prioritize reliable sync, trustworthy measurements,
+  legibility and plain guidance. Only consider a new feature for a substantial, demonstrated benefit.
+  Use public research, synthetic fixtures and simulator checks while hardware is unavailable.
 - **A human-friendly NOOP is the main focus (4–5 Nov).** Three equal parts: (1) a simple UI: each fact once, in
   reading order, advanced things one tap away; (2) plain English wording a first-time wearer understands, never
   cut until the meaning is lost; (3) fix what is wrong in measurement, biometrics, maths, battery or efficiency,

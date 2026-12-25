@@ -10,8 +10,13 @@ cheaper, never less work (`RULES.md`, 28 Sep).
 The first test for each screen is whether a new wearer can tell what it means and what to do next.
 Follow [Simple mode](features/simple-mode.md#ten-rules-for-every-simple-screen). Use the
 [developer export](features/lab.md) to check what the app actually told the wearer. Keep detailed
-diagnostics in the developer tools. Make the export easier to find than its current “Report a problem”
-label without adding another card to Today.
+diagnostics in the developer tools. Build 441 renamed the entry to “Feedback and developer export”.
+The [25 Dec review](audits/morning-evidence-2026-12-25.md) covers the dated Today and Sleep displays,
+provisional results during transfers, and mixed step factors. Next check a disconnected interval and a
+device change. Compare the day behind the reading across phone, widget and watch, including a refresh
+that runs before any new history. Keep older readings clearly dated and advice current. The compact-screen replay showed a low-Charge
+headline and an explanation that repeated the advice. Where a measured driver is available, make the
+second line name it plainly. Check the source date, mixed signals and missing readings before changing copy.
 
 ## Measurement priorities from 14 December
 

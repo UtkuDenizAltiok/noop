@@ -14,7 +14,8 @@ public `handbook` branch. Start with [AGENTS.md](AGENTS.md); it says what NOOP 1
 | Simple mode: design v6, how each step was built, the science table | [Simple mode](features/simple-mode.md), its [diary](features/simple-mode-diary.md) |
 | Step counting: how it works, edge cases, the decided next work | [Steps](features/steps.md) |
 | Feature contracts | [Lift Log](features/lift-log.md), [Live HR banner](features/live-hr-banner.md), [High heart rate warning](features/high-hr-warning.md), [Developer loop](features/lab.md) |
-| Audits with runnable evidence (synthetic data) | [`audits/`](audits/) |
+| Morning guidance, sleep charts, calibration and peer research | [25 December audit](audits/morning-evidence-2026-12-25.md) |
+| Audits with runnable evidence (public and synthetic data) | [`audits/`](audits/) |
 | Commands and helpers | [`tools/`](tools/) (`tools/retired/`: kept, no longer used) |
 
 ## The folders on the owner's Mac

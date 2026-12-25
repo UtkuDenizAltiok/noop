@@ -80,7 +80,12 @@ def inspect(path, version, build):
             bundle = "com.noopapp.noop" if phone else "com.noopapp.noop.staging"
             check(info["CFBundleIdentifier"] == bundle and info["CFBundleShortVersionString"] == version,
                   f"Incorrect app identity in {path.name}")
-            if phone:
+            if not phone:
+                # The Mac version counter advances independently of the global iOS build.
+                # A previous universal ZIP can have the same filename, version and valid signature.
+                mac_build = plistlib.loads(Path("Strand/Resources/Info.plist").read_bytes())["CFBundleVersion"]
+                check(info["CFBundleVersion"] == mac_build, "Incorrect macOS build")
+            else:
                 widget = plistlib.loads(z.read(root + "PlugIns/NOOPWidgets.appex/Info.plist"))
                 check(info["CFBundleVersion"] == widget["CFBundleVersion"] == build, "Incorrect iOS build")
                 check(widget["CFBundleIdentifier"] == bundle + ".widgets", "Wrong widget ID")

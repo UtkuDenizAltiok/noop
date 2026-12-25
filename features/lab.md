@@ -13,7 +13,7 @@ in this loop". He is not a coder; he answers a few questions and carries one fil
    log), and the one thing no sensor gives: the wearer's own account (the morning check-in).
 2. **The wearer shares one file.** At the agreed review, let the strap finish syncing. A morning after
    the check-in is ideal, but the file can be made later. In Simple mode open **More** and under **Help**
-   tap **Feedback and developer export** in build 441 (**Report a problem** in 440). That opens Test Centre. In the full view choose **More → Test Centre**.
+   tap **Feedback and developer export** from build 441 onward (**Report a problem** in 440). That opens Test Centre. In the full view choose **More → Test Centre**.
    Under **Developer export**, tap **Make the developer file** and AirDrop the ZIP to the Mac. It can
    stay in Downloads. The agent handles the private inbox. No additional vendor export is needed.
 3. **The architect analyses.** `python3.12 -I dist/tools/lab.py <file>` unpacks it into `dist/private/lab/`
@@ -73,6 +73,16 @@ The Test Centre switch defaults to off. Automatic check-ins run in the foregroun
    Then run the [night lab](../tools/night-lab/README.md) on the file's database: shipped HRV, resting heart
    rate and breathing beside the candidate methods, against a chest-strap night when one is in the file.
 5. Write aggregates only into the record below and the relevant feature page; fix first what his file shows.
+
+## Interpreting step calibration, 25 Dec
+
+The windows in `lab.json` come from the last completed attempt and can be newer than the last successful
+fit. They are capped at 300 and carry no strap ID. The private report checks non-overlap, eligibility,
+the nearest-rank median, spread, phone count, window count and time bounds against the saved result.
+A match does not establish which setting was applied when a day was scored. A disagreement can be a
+manual override, later failed comparison or different device. Inspect these before changing any estimate.
+See the [synthetic step experiment](../audits/morning-evidence-2026-12-25.md#why-a-step-recalibration-cannot-safely-rewrite-every-old-day).
+No new fields, uploads or check-in questions are needed.
 
 ## Ideas for later (each its own change)
 

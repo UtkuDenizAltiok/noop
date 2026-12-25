@@ -1,5 +1,23 @@
 # History
 
+- **25 Dec — clearer mornings and dated readings.** [The shared testing release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)
+  and main advanced to `3469915f8`. Shipped iPhone 442 and Mac 199 from `dee705e90`. Today uses the selected
+  day for advice and steps. Simple mode recognizes a break and dates each carried reading. Old or incomplete
+  history no longer adds an extra bedtime target. Sleep dates the Rest score and uses a timeline only for
+  recorded segments. All 120 synthetic nights now reconcile. No formula, Bluetooth, schema or firmware changes.
+  The [research and reproducible checks](audits/morning-evidence-2026-12-25.md) cover 253 BIDSleep nights,
+  42 paired replays, 26 synthetic step days, a private-report comparison with 512 phone calculations and
+  additional manual-edit scenarios. Two known issues remain in edited heart readings and older step scales.
+  The first language check found three uncatalogued phrases. Rebuilt both packages with all ten messages in
+  ten languages and checked the compiled text. Final verification passed on `3469915f8` (WhoopStore 646,
+  StrandAnalytics 2,187, StrandImport 327, governance 127, Mac 2,507 and iOS simulator). Three tests skipped
+  in those counts, two optional Xiaomi exports and one iOS-only protection check. No real strap or Android
+  runtime test. GitHub declined Android CI and the testing workflow with HTTP 422. Preserved the two APKs
+  from `d0b8954e` and the spreadsheet, with their original asset IDs. Verified all five public downloads,
+  the AltStore source and public tag. The release checker also rejected a substituted Mac 198 package.
+  SHA-256 for the IPA is `5fdd8356d29ae29dbf50f39a2ef32a12871d173e944d550593d17e8745ec9440`.
+  SHA-256 for the Mac ZIP is `c9853d83380e820a724a0504482b3eeae7882d0e13750144e7c26eb73493b2b8`.
+
 - **15 Dec — shared public release.** [Main and testing-latest](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)
   advanced to `3b7baf774`. Updated the installation guides, rolling AltStore feed and testing workflow.
   Rebuilt and signed the universal Mac ZIP (SHA-256 `ace16e649c4e5f9055fbc31593f6dd512ac1a07fd130e7fe4ce36799cec367c9`).

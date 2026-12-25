@@ -166,16 +166,61 @@ def timing_answers(numeric, records):
 
 
 def calibration_summary(data):
+    """The latest attempt can overwrite windows without replacing the last successful fit."""
+    if not isinstance(data, dict):
+        return "malformed step calibration"
+    windows = data.get("windows", [])
+    if not isinstance(windows, list) or not all(
+        isinstance(row, list) and len(row) == 3 and
+        all(type(n) is int and 0 <= n < 2**63 for n in row) for row in windows
+    ):
+        return "malformed calibration windows, no comparison"
     # Same filtering and positive nearest-rank tie break as StepCalibration.calibrate.
-    pairs = [(phone, ticks) for _, phone, ticks in data.get("windows", []) if phone >= 500 and ticks >= 100]
-    out = f"{len(pairs)} eligible quarters, {sum(p >= 1000 for p, _ in pairs)} with at least 1000 phone steps"
+    pairs = sorted((t, p, k) for t, p, k in windows if p >= 500 and k >= 100)
+    out = f"{len(pairs)} eligible quarters, {sum(p >= 1000 for _, p, _ in pairs)} with at least 1000 phone steps"
+    overlap = any(b[0] - a[0] < 900 for a, b in zip(pairs, pairs[1:]))
+    fit = None
     if pairs:
-        ratios = sorted(t / p for p, t in pairs)
+        ratios = sorted(k / p for _, p, k in pairs)
         q1, median, q3 = [ratios[math.floor(q * (len(pairs) - 1) + 0.5)] for q in (0.25, 0.5, 0.75)]
-        out += f", median {math.floor(median * 100 + 0.5) / 100:.2f} (middle half {q1:.3f}–{q3:.3f})"
-    active = data.get("ticksPerStepInUse")
-    learned = data.get("result", {}).get("ticksPerStep")
+        rounded = math.floor(median * 100 + 0.5) / 100
+        out += f", median {rounded:.2f} (middle half {q1:.3f}–{q3:.3f})"
+    if overlap:
+        out += ", overlapping windows"
+    elif len(pairs) < 8:
+        out += ", fewer than 8 quarters"
+    elif not 0.5 <= median <= 3:
+        out += ", median outside range"
+    elif (q3 - q1) / median > 0.5:
+        out += ", too variable"
+    else:
+        fit = rounded
+        out += ", passes fit checks"
+
+    def scale(value):
+        return value if type(value) in (float, int) and 0 < value <= 30 else None
+
+    active = scale(data.get("ticksPerStepInUse"))
+    result = data.get("result")
+    if result is None:
+        return out + f", no successful fit recorded, in profile at export {active}"
+    if not isinstance(result, dict):
+        return out + ", malformed saved result"
+    learned = scale(result.get("ticksPerStep"))
     out += f", last success {learned}, in profile at export {active}"
+    # At most the last 300 windows are exported. Even a match cannot prove a particular
+    # pass used the factor, or that the wearer still uses the strap that supplied it.
+    if learned is None or any(type(result.get(k)) is not int or result[k] <= 0
+                              for k in ("at", "windows", "phoneSteps")):
+        out += ", incomplete saved result"
+    elif len(windows) == 300 and result["windows"] > len(windows):
+        out += ", possibly truncated window list, full fit cannot be checked"
+    elif (fit != learned or result["windows"] != len(pairs)
+          or sum(p for _, p, _ in pairs) != result["phoneSteps"]
+          or any(t < result["at"] - 7*86400 or t + 900 > result["at"] for t, _, _ in pairs)):
+        out += ", these windows cannot explain last success"
+    else:
+        out += ", windows consistent with last success"
     if learned and active and abs(learned - active) >= 0.02:
         out += " — differ, check the last completed scoring pass before interpreting totals"
     return out

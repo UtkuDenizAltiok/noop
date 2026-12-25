@@ -4,9 +4,92 @@ import WhoopProtocol
 
 // Compare the PSG harness's single-block selection with all detected blocks in the labelled span.
 // Also vary the signal padding. Truncation uses study boundaries and cannot be deployed on a phone.
+// A prefix replay uses the same labelled clock twice. The second comparison only counts
+// changes to epochs the first pass already had. Unlabelled epochs count in neither pass.
+struct Revision: Equatable {
+    let before, after, flips, truth: Int
+    var deltaMinutes: Double { Double(after - before) / 2 }
+    var sharedMinutes: Double { Double(flips) / 2 }
+    var errorMinutes: Double { Double(after - truth) / 2 }
+}
+
+func revision(labels: [String?], partial: Set<Int>, complete: Set<Int>, limit: Int) -> Revision {
+    precondition((0...labels.count).contains(limit))
+    let labelled = Set(labels.indices.filter { labels[$0] != nil })
+    let earlier = partial.intersection(labelled).filter { $0 < limit }
+    let final = complete.intersection(labelled)
+    return Revision(before: earlier.count, after: final.count,
+                    flips: earlier.symmetricDifference(final).filter { $0 < limit }.count,
+                    truth: labelled.filter { labels[$0] != "wake" }.count)
+}
+
+func replay(_ night: WasoReport.Night, limit: Int?) -> Set<Int> {
+    let start = night.lightsOut
+    let finish = start + night.labels.count * 30
+    let stop = limit.map { start + $0 * 30 } ?? (finish + 10800)
+    let tz = (23 * 3600 - (start % 86400) + 86400) % 86400
+    let sessions = SleepStager.detectSleep(
+        hr: night.hr.filter { $0.ts >= start - 21600 && $0.ts < stop },
+        gravity: night.grav.filter { $0.ts >= start - 21600 && $0.ts < stop },
+        tzOffsetSeconds: tz, useSleepStagerV2: true)
+    var asleep = Set<Int>()
+    // Integer clock, half-open segments, one midpoint per label. Repeated blocks cannot double-count.
+    for session in sessions {
+        for s in session.stages where !SleepStageVocabulary.isWake(s.stage) {
+            let from = max(0, (s.start - start) / 30)
+            let to = min(limit ?? night.labels.count, (s.end - start) / 30 + 1)
+            guard from < to else { continue }
+            for i in from..<to {
+                let t = start + 30 * i + 15
+                if s.start <= t && t < s.end { asleep.insert(i) }
+            }
+        }
+    }
+    return asleep
+}
+
+func prefixCheck(root: String, ids: [String]) {
+    // Includes a score that looks stable in total despite two changed labels, a missing
+    // label, and a prediction outside the prefix that the early read must never count.
+    let toy: [String?] = ["wake", nil, "light", "rem"]
+    precondition(revision(labels: toy, partial: [0, 1, 3], complete: [1, 2], limit: 3)
+        == Revision(before: 1, after: 1, flips: 2, truth: 2))
+    precondition(revision(labels: toy, partial: [], complete: [2, 3], limit: 1)
+        == Revision(before: 0, after: 2, flips: 0, truth: 2))
+    let percentages = [50, 75, 90, 100]
+    var rows = [[Revision]](repeating: [], count: percentages.count)
+    for id in ids {
+        guard let night = WasoReport.load(root: root, id: id) else { fatalError("Missing subject input") }
+        let full = replay(night, limit: nil)
+        for (i, pct) in percentages.enumerated() {
+            let n = night.labels.count * pct / 100
+            let part = replay(night, limit: n)
+            let row = revision(labels: night.labels, partial: part, complete: full, limit: n)
+            rows[i].append(row)
+        }
+    }
+    print("Paired replay, endpoint = fraction of labelled span. Full replay includes available follow-up.")
+    for (pct, results) in zip(percentages, rows) {
+        let visible = results.filter { $0.before > 0 }
+        print("prefix %", pct, "N", results.count, "missing early", results.count - visible.count,
+              "missing final", results.filter { $0.after == 0 }.count,
+              "visible", visible.count, "delta >= 30m", visible.filter { abs($0.deltaMinutes) >= 30 }.count,
+              "shared changes >= 5m", visible.filter { $0.sharedMinutes >= 5 }.count)
+        if !visible.isEmpty {
+            print("  visible median abs delta", f(median(visible.map { abs($0.deltaMinutes) })),
+                  "median shared changed minutes", f(median(visible.map(\.sharedMinutes))))
+        }
+    }
+    print("Full MAE against PSG", f(mean(rows[0].map { abs($0.errorMinutes) })))
+}
+
 let root = CommandLine.arguments[1]
 let ids = SleepAccel.subjectIDs(root: root)
 precondition(!ids.isEmpty)
+if CommandLine.arguments.contains("--prefix") {
+    prefixCheck(root: root, ids: ids)
+    exit(0)
+}
 struct Result {
     let count: Int
     let single: Double

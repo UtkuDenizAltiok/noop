@@ -135,7 +135,7 @@ python3.12 -I dist/tools/public-release.py "$packages"
 ```
 
 The second command checks main, the tag, release target and visibility, file list, sizes, digests and public
-downloads. Both check package identities, Apple signatures, the iPhone widget and feed, Mac architectures,
+downloads. Both check package identities, Apple signatures, the iPhone widget and feed, the Mac build number and architectures,
 APK manifests and presence of a signing block, and the spreadsheet. Android CI remains necessary for Android
 tests. The older `iphone-release-check.py` is an additional iPhone check only. Give the
 [shared GitHub release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest) to the owner.

@@ -38,7 +38,7 @@ done in the session after his two weeks of wear, with verification. **This page 
 | Driving or cycling with the phone in a pocket | phones can count false steps, but the strap counts ticks only while it judges walking → usually < 100 → skipped | robust |
 | Arm not swinging (pushing a cart or stroller, carrying bags, treadmill rails) | the wrist under-counts; such windows enter the median like any walk | the wrist's limit: the divisor fits the wearer's usual mix, not each walk |
 | Walking vs running | one divisor for both | acceptable; check on real windows (item 4) |
-| A new strap | `importedReadIds` reads the active strap first; the divisor relearns within a week | correct |
+| A new strap | The phone compares the active device only. The profile keeps one divisor and an automatic run needs enough paired walks. | A previous fit can remain after a switch. Check before attributing a change to gait. |
 | No phone walking for a week | no run; the divisor stays | fails safe |
 
 ## Gaps found, and the decided order of work
@@ -53,11 +53,13 @@ done in the session after his two weeks of wear, with verification. **This page 
    to another counter. A missing sample history does not start the 20-hour wait. This check covers a missing
    tail. It cannot prove there are no gaps inside the history. Test the latter before changing any thresholds.
 3. **Older days can keep the earlier factor** (14 Dec, code trace). A change of 0.02 in the divisor is an
-   absolute change, not always 2%. `StepCalibration.runIfDue` calls `IntelligenceEngine.analyzeRecent()`
-   with a 21-day default. Only days in the pass reach `persistComputedScores`. A workout read uses the current
-   factor. Reproduce the mismatch with at least 22 synthetic days, including one missing raw samples. Test
-   an isolated update of computed steps with no changes to imported values, sleep, workouts, or other scores.
-   Avoid reprocessing the whole physiological history for a step-only change.
+   absolute change and can mean different percentages. The [26-day experiment](../audits/morning-evidence-2026-12-25.md#why-a-step-recalibration-cannot-safely-rewrite-every-old-day)
+   reproduced the difference on 25 Dec. The isolated preview fixed three synthetic daily totals with a
+   known original factor. Two possible histories with the same retained data required different corrections.
+   **No backfill shipped.** Before any write, establish the original source, window, per-day scale and
+   completeness. Test device changes, late fills, day boundaries and mixed manual and automatic factors
+   in Swift and Kotlin. Preserve imports and incomplete rows. A current profile value cannot reconstruct
+   the past by itself.
 4. **Calibration review completed privately, 14 Dec.** Checked raw pairs and day cycles. Held out whole dates and compared the existing median with a trimmed ratio of sums on matched periods. No support for changing the estimator, raising the threshold or fitting running separately. There were no full-day phone totals or labels for walking style. Build 441 re-reads saved profile inputs on activation and before scoring. A successful prior calibration need not equal the active divisor. Preserve a manual setting. Check the live profile against saved preferences before using it as evidence for a completed pass.
 
 Not to do: read the Health app for calibration (mixed sources, possible feedback loop); use minute windows (edge
