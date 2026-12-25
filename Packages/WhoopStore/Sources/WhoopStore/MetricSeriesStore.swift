@@ -66,6 +66,44 @@ extension WhoopStore {
     }
 
     /// Distinct metric keys present for a device, sorted ascending.
+    /// Read the chart's stored stress days and at most one latest point per weekly
+    /// metric per source, in a single database snapshot. Imports win equal-day ties,
+    /// active before canonical within each layer, like Repository.exploreSeries.
+    /// Kotlin twin: `WhoopRepository.dashboardReadingsFlow`.
+    public func dashboardReadings(active: String, firstDay: String, lastDay: String, through: String) async throws -> [MetricPoint] {
+        try syncRead { db in
+            let rows = try Row.fetchAll(db, sql: """
+                WITH sources(source) AS (
+                    SELECT :active UNION SELECT 'my-whoop'
+                    UNION SELECT :active || '-noop' UNION SELECT 'my-whoop-noop'
+                ), metrics(metric) AS (
+                    VALUES ('fitness_age'), ('vo2max_est'), ('vitality')
+                )
+                SELECT m.* FROM sources s CROSS JOIN metrics k CROSS JOIN metricSeries m
+                WHERE m.deviceId = s.source AND m.key = k.metric AND m.day = (
+                    SELECT MAX(d.day) FROM metricSeries d
+                    WHERE d.deviceId = s.source AND d.key = k.metric AND d.day <= :through
+                )
+                UNION ALL
+                SELECT * FROM metricSeries WHERE deviceId IN (:active, 'my-whoop')
+                    AND key = 'stress' AND day BETWEEN :firstDay AND :lastDay AND day <= :through
+                """, arguments: ["active": active, "firstDay": firstDay, "lastDay": lastDay, "through": through])
+            let priority = [active, "my-whoop", active + "-noop", "my-whoop-noop"]
+            var latest: [String: (point: MetricPoint, rank: Int)] = [:]
+            for row in rows {
+                let p = MetricPoint(day: row["day"], key: row["key"], value: row["value"])
+                let id: String = row["deviceId"]
+                guard let rank = priority.firstIndex(of: id) else { continue }
+                let slot = p.key == "stress" ? p.day : p.key
+                if let old = latest[slot], old.point.day > p.day || (old.point.day == p.day && old.rank <= rank) {
+                    continue
+                }
+                latest[slot] = (p, rank)
+            }
+            return latest.values.map { $0.point }.sorted { ($0.day, $0.key) < ($1.day, $1.key) }
+        }
+    }
+
     public func metricKeys(deviceId: String) async throws -> [String] {
         try syncRead { db in
             try String.fetchAll(db, sql: """

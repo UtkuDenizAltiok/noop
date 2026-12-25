@@ -669,6 +669,7 @@ extension WhoopStore {
 
     /// Runtime estimates need the newest usable charge, even when a dense history
     /// fills the limit. The export path below keeps its oldest-first pagination.
+    /// Kotlin twin: `WhoopRepository.recentBatteryLevels`.
     public func recentBatteryLevels(deviceId: String, from: Int, to: Int, limit: Int) async throws -> [BatterySample] {
         try syncRead { db in
             try Row.fetchAll(db, sql: """

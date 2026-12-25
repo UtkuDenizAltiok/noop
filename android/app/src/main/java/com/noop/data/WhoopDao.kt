@@ -18,17 +18,20 @@ internal const val RECENT_BATTERY_SQL =
 // One subscription per visible dashboard. Bound Stress to the same day window as the
 // chart. Seek only the last row of each weekly series, even with years of imported data.
 internal const val DASHBOARD_READINGS_SQL = """
-    WITH targets(source, metric) AS (
-        VALUES (:primaryId, 'fitness_age'), (:primaryId, 'vo2max_est'), (:primaryId, 'vitality'),
-               (:fallbackId, 'fitness_age'), (:fallbackId, 'vo2max_est'), (:fallbackId, 'vitality')
+    WITH sources(source) AS (
+        SELECT :active UNION SELECT 'my-whoop'
+        UNION SELECT :active || '-noop' UNION SELECT 'my-whoop-noop'
+    ), metrics(metric) AS (
+        VALUES ('fitness_age'), ('vo2max_est'), ('vitality')
     )
-    SELECT m.* FROM targets t CROSS JOIN metricSeries m
-    WHERE m.deviceId = t.source AND m.key = t.metric AND m.day = (
-        SELECT MAX(d.day) FROM metricSeries d WHERE d.deviceId = t.source AND d.key = t.metric
+    SELECT m.* FROM sources s CROSS JOIN metrics k CROSS JOIN metricSeries m
+    WHERE m.deviceId = s.source AND m.key = k.metric AND m.day = (
+        SELECT MAX(d.day) FROM metricSeries d
+        WHERE d.deviceId = s.source AND d.key = k.metric AND d.day <= :through
     )
     UNION ALL
     SELECT * FROM metricSeries WHERE deviceId IN (:active, 'my-whoop')
-        AND key = 'stress' AND day BETWEEN :firstDay AND :lastDay
+        AND key = 'stress' AND day BETWEEN :firstDay AND :lastDay AND day <= :through
 """
 
 // The primary key is (deviceId, ts). Seek each source's last sample, including retired and
@@ -838,6 +841,7 @@ interface WhoopDao : DeviceRegistryDao {
     )
     suspend fun batterySamples(deviceId: String, from: Long, to: Long, limit: Int): List<BatterySample>
 
+    /** The repository restores chronological order. Swift twin: `WhoopStore.recentBatteryLevels`. */
     @Query(RECENT_BATTERY_SQL)
     suspend fun recentBatteryLevels(deviceId: String, from: Long, to: Long, limit: Int): List<BatterySample>
 
@@ -1137,9 +1141,10 @@ interface WhoopDao : DeviceRegistryDao {
     @Query("SELECT * FROM metricSeries WHERE deviceId = :deviceId AND key = :key ORDER BY day DESC LIMIT 1")
     suspend fun latestMetricSeriesRow(deviceId: String, key: String): MetricSeriesRow?
 
+    /** Source precedence is applied after this read. Swift twin: `WhoopStore.dashboardReadings`. */
     @Query(DASHBOARD_READINGS_SQL)
     fun dashboardReadingsFlow(
-        primaryId: String, fallbackId: String?, active: String, firstDay: String, lastDay: String,
+        active: String, firstDay: String, lastDay: String, through: String,
     ): Flow<List<MetricSeriesRow>>
 
     /** Delete one projected day for a key (used when a Lab Book reading's last numeric value

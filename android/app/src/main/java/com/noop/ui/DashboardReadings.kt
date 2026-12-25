@@ -29,7 +29,7 @@ internal data class DashboardReadings(
                     if (row.deviceId == id && row.key == "stress") stress.putIfAbsent(row.day, row.value)
                 }
             }
-            fun newest(key: String) = WhoopRepository.latestFromPerSourceLatest(computed.map { id ->
+            fun newest(key: String) = WhoopRepository.latestFromPerSourceLatest((imported + computed).map { id ->
                 rows.firstOrNull { it.deviceId == id && it.key == key }
             })?.value
             return DashboardReadings(

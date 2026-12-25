@@ -4,6 +4,33 @@ import GRDB
 
 final class MetricSeriesStoreTests: XCTestCase {
 
+    func testDashboardReadingsUseCurrentWindowAndPreferActiveImportOnSameDay() async throws {
+        let store = try await WhoopStore.inMemory()
+        let date = "2026-07-02"
+        func point(_ key: String, _ value: Double, _ day: String = "2026-07-02") -> MetricPoint {
+            MetricPoint(day: day, key: key, value: value)
+        }
+        let rows: [String: [MetricPoint]] = [
+            "A": [point("stress", 1), point("stress", 0.5, "2020-07-01"), point("vitality", 71),
+                  point("fitness_age", 96, "2026-07-04")],
+            "A-noop": [point("fitness_age", 32), point("fitness_age", 20, "2020-01-01"),
+                       point("vo2max_est", 47, "2026-06-30"), point("vitality", 61)],
+            "B": [point("stress", 3)],
+            "B-noop": [point("fitness_age", 41)],
+            "my-whoop": [point("stress", 2), point("vitality", 54)],
+            "my-whoop-noop": [point("fitness_age", 35), point("vo2max_est", 51)]
+        ]
+        for (id, series) in rows {
+            try await store.upsertDevice(id: id, mac: nil, name: nil)
+            _ = try await store.upsertMetricSeries(series, deviceId: id)
+        }
+        for active in ["A", "C", "my-whoop"] {
+            let cards = try await store.dashboardReadings(active: active, firstDay: date, lastDay: date, through: date)
+            XCTAssertEqual(cards, [point("fitness_age", active == "A" ? 32 : 35), point("stress", active == "A" ? 1 : 2),
+                                   point("vitality", active == "A" ? 71 : 54), point("vo2max_est", 51)])
+        }
+    }
+
     // MARK: - migration (v9 creates the table with the right PK + index)
 
     func testV9CreatesMetricSeriesTable() async throws {

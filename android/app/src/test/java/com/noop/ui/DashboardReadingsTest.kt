@@ -13,7 +13,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,16 +59,17 @@ class DashboardReadingsTest {
                     ('my-whoop', '$date', 'stress', 2.0), ('A', '2020-07-01', 'stress', 0.5),
                     ('A-noop', '$date', 'fitness_age', 32), ('A-noop', '2020-01-01', 'fitness_age', 20),
                     ('my-whoop-noop', '$date', 'fitness_age', 35), ('B-noop', '$date', 'fitness_age', 41),
-                    ('my-whoop-noop', '$date', 'vo2max_est', 51), ('A-noop', '2026-06-30', 'vo2max_est', 47)
+                    ('my-whoop-noop', '$date', 'vo2max_est', 51), ('A-noop', '2026-06-30', 'vo2max_est', 47),
+                    ('A', '2026-07-04', 'fitness_age', 96), ('A', '$date', 'vitality', 71),
+                    ('my-whoop', '$date', 'vitality', 54), ('A-noop', '$date', 'vitality', 61)
                 """)
             }
             fun query(active: String): List<MetricSeriesRow> =
                 db.prepareStatement(DASHBOARD_READINGS_SQL).use { stmt ->
-                    stmt.setString(1, "$active-noop")
-                    stmt.setString(2, if (active == "my-whoop") null else "my-whoop-noop")
-                    stmt.setString(3, active)
+                    stmt.setString(1, active)
+                    stmt.setString(2, date)
+                    stmt.setString(3, date)
                     stmt.setString(4, date)
-                    stmt.setString(5, date)
                     stmt.executeQuery().use { result ->
                         buildList {
                             while (result.next()) add(MetricSeriesRow(
@@ -80,13 +80,13 @@ class DashboardReadingsTest {
                 }
 
             val rows = query("A")
-            assertEquals(6, rows.size)
+            assertEquals(9, rows.size)
             val snapshot = DashboardReadings.resolve("A", days, rows.reversed())
             assertEquals(1.0, snapshot.stress!!.score, 0.0)
             assertEquals(32.0, snapshot.fitnessAge!!, 0.0)
             assertEquals(51.0, snapshot.vo2max!!, 0.0)
-            assertNull(snapshot.vitality)
-            assertEquals(3, query("my-whoop").size)
+            assertEquals(71.0, snapshot.vitality!!, 0.0)
+            assertEquals(4, query("my-whoop").size)
             val fallback = DashboardReadings.resolve("C", days, query("C"))
             assertEquals(2.0, fallback.stress!!.score, 0.0)
             assertEquals(35.0, fallback.fitnessAge!!, 0.0)
