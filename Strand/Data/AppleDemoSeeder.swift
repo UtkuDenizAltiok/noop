@@ -58,7 +58,8 @@ enum AppleDemoSeeder {
         try? registry.add(polar)
     }
 
-    private static func seed(into store: WhoopStore) async throws {
+    // Exposed to debug tests for a full in-memory round trip.
+    static func seed(into store: WhoopStore) async throws {
         var rng = SplitMix64(seed: 0xC0FFEE)
         let cal = Calendar.current
         let zone = TimeZone.current
@@ -93,11 +94,12 @@ enum AppleDemoSeeder {
             let nWorkouts = !trains ? 0 : (rng.nextDouble() < 0.22 ? 2 : 1)
 
             // --- sleep architecture ---
-            let totalSleep = gauss(&rng, 430.0, 35.0).clamped(300.0, 540.0)
-            let efficiency = gauss(&rng, 89.0, 4.0).clamped(72.0, 98.0)
-            let deep = (totalSleep * gauss(&rng, 0.20, 0.03)).clamped(35.0, 130.0)
-            let rem = (totalSleep * gauss(&rng, 0.23, 0.03)).clamped(45.0, 150.0)
-            let light = (totalSleep - deep - rem).atLeast(60.0)
+            // Work in tenths of a minute (six seconds), the precision of the daily rows.
+            let totalSleep = round1(gauss(&rng, 430.0, 35.0).clamped(300.0, 540.0))
+            let efficiency = round1(gauss(&rng, 89.0, 4.0).clamped(72.0, 98.0))
+            let deep = round1((totalSleep * gauss(&rng, 0.20, 0.03)).clamped(35.0, 130.0))
+            let rem = round1((totalSleep * gauss(&rng, 0.23, 0.03)).clamped(45.0, 150.0))
+            let light = round1(totalSleep - deep - rem)
             let disturbances = Int(gauss(&rng, 6.0, 3.0).clamped(0.0, 18.0))
 
             // --- autonomic markers ---
@@ -132,12 +134,14 @@ enum AppleDemoSeeder {
             let onsetBase = cal.date(byAdding: .day, value: -1, to: date)!
             let onsetDay = cal.startOfDay(for: onsetBase)
             let onset = Int(onsetDay.timeIntervalSince1970) + 23 * 3600 + 10 * 60 + rng.nextInt(-1800, 1800)
-            let inBedSec = Int((totalSleep + totalSleep * (100 - efficiency) / 100) * 60)
+            let asleep = Int((totalSleep * 60).rounded())
+            let inBedSec = Int((Double(asleep) * 100 / efficiency).rounded())
             sleeps.append(CachedSleepSession(
                 startTs: onset, endTs: onset + inBedSec,
-                efficiency: round1(efficiency), restingHr: rhr, avgHrv: round1(hrv),
-                stagesJSON: segmentsJSON(onset: onset, deep: deep, rem: rem, light: light,
-                                         awakeMin: Double(disturbances) * 1.6)))
+                efficiency: efficiency, restingHr: rhr, avgHrv: round1(hrv),
+                stagesJSON: segmentsJSON(onset: onset, asleep: asleep, awake: inBedSec - asleep,
+                                         deep: Int((deep * 60).rounded()), rem: Int((rem * 60).rounded()),
+                                         disturbances: disturbances)))
 
             // --- long-format extras (body composition) under my-whoop ---
             weight += gauss(&rng, -0.02, 0.18)
@@ -246,18 +250,38 @@ enum AppleDemoSeeder {
     /// A plausible light→deep→rem cycle as the COMPUTED segment array
     /// [{"start":epoch,"end":epoch,"stage":"light"|"deep"|"rem"|"wake"}] that SleepView.decodeSegments
     /// reads, laid end-to-end from `onset`.
-    private static func segmentsJSON(onset: Int, deep: Double, rem: Double, light: Double, awakeMin: Double) -> String {
+    private static func segmentsJSON(onset: Int, asleep: Int, awake: Int, deep: Int, rem: Int,
+                                     disturbances: Int) -> String {
         var t = onset
         var parts: [String] = []
-        func seg(_ stage: String, _ minutes: Double) {
-            let secs = Int(minutes * 60)
-            guard secs > 0 else { return }
-            parts.append("{\"start\":\(t),\"end\":\(t + secs),\"stage\":\"\(stage)\"}")
-            t += secs
+        func seg(_ stage: String, _ seconds: Int) {
+            guard seconds > 0 else { return }
+            parts.append("{\"start\":\(t),\"end\":\(t + seconds),\"stage\":\"\(stage)\"}")
+            t += seconds
         }
-        seg("light", light * 0.35); seg("deep", deep * 0.6); seg("light", light * 0.30)
-        seg("rem", rem * 0.6); seg("deep", deep * 0.4); seg("light", light * 0.35)
-        seg("rem", rem * 0.4); seg("wake", awakeMin)
+        // Split a fixed budget. Every remainder goes to the last slice, so the timeline ends
+        // exactly at the stored wake time. With no interruptions the awake time precedes sleep.
+        if disturbances == 0 { seg("wake", awake) }
+        let light = asleep - deep - rem
+        let cycle: [(String, Int)] = [
+            ("light", light / 3), ("deep", deep * 3 / 5), ("light", light / 3),
+            ("rem", rem / 2), ("deep", deep - deep * 3 / 5), ("light", light - 2 * (light / 3)),
+            ("rem", rem - rem / 2)
+        ]
+        var slept = 0, wakes = 0
+        for (stage, duration) in cycle {
+            let end = slept + duration
+            while wakes < disturbances {
+                let split = asleep * (wakes + 1) / (disturbances + 1)
+                guard split <= end else { break }
+                seg(stage, split - slept)
+                seg("wake", awake * (wakes + 1) / disturbances - awake * wakes / disturbances)
+                slept = split
+                wakes += 1
+            }
+            seg(stage, end - slept)
+            slept = end
+        }
         return "[" + parts.joined(separator: ",") + "]"
     }
 }
