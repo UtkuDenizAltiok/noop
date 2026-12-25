@@ -25,6 +25,7 @@ class StressWidgetUnionCacheTest {
         val rows = mutableMapOf<String, List<HrSample>>()
         val registered = mutableListOf<String>()
         val rowReads = mutableListOf<String>()
+        val extra = mutableMapOf<String, String>()
 
         private fun device(id: String) = PairedDeviceRow(
             id = id, brand = "WHOOP", model = "4.0", nickname = null,
@@ -38,14 +39,14 @@ class StressWidgetUnionCacheTest {
             ) { _, method, args ->
                 when (method.name) {
                     "pairedDevices" -> registered.map(::device)
-                    "countHrInWindow", "maxHrTsInWindow", "hrSamples" -> {
+                    "stressSourceFingerprint", "hrSamples" -> {
                         val id = args[0] as String
                         val from = args[1] as Long
                         val to = args[2] as Long
                         val samples = rows[id].orEmpty().filter { it.ts in from..to }
                         when (method.name) {
-                            "countHrInWindow" -> samples.size
-                            "maxHrTsInWindow" -> samples.maxOfOrNull { it.ts } ?: 0L
+                            "stressSourceFingerprint" -> "${samples.size}:${samples.maxOfOrNull { it.ts } ?: 0L}:" +
+                                (extra[id] ?: "0:0:0:0")
                             else -> { rowReads += id; samples }
                         }
                     }
@@ -68,6 +69,21 @@ class StressWidgetUnionCacheTest {
         assertTrue(reads.isNotEmpty())
         assertNotNull(curve(data))
         assertEquals(reads, data.rowReads)
+    }
+
+    @Test fun intervalAndMotionArrivingBehindTheSamePulseInvalidateOnceEach() {
+        val data = Data()
+        data.rows[active] = listOf(HrSample(active, now - 60, 65))
+        assertNotNull(curve(data))
+        for (next in listOf("1:50:0:0", "1:50:1:99", "2:50:1:99", "2:50:2:99")) {
+            data.rowReads.clear()
+            data.extra["my-whoop"] = next
+            assertNotNull(curve(data))
+            assertEquals(listOf(active, "my-whoop"), data.rowReads)
+            data.rowReads.clear()
+            assertNotNull(curve(data))
+            assertTrue(data.rowReads.isEmpty())
+        }
     }
 
     @Test fun canonicalImportInvalidatesAnIdleActiveStrapsCurve() {

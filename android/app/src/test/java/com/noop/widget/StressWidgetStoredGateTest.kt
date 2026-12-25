@@ -51,16 +51,11 @@ class StressWidgetStoredGateTest {
         ) { _, method, args ->
             when (method.name) {
                 "pairedDevices" -> registered.map(::row)
-                "countHrInWindow" -> {
+                "stressSourceFingerprint" -> {
                     val id = args[0] as String
-                    seen?.add("count:$id")
+                    seen?.add("inputs:$id")
                     windows?.add((args[1] as Long) to (args[2] as Long))
-                    counts[id] ?: 0
-                }
-                "maxHrTsInWindow" -> {
-                    val id = args[0] as String
-                    seen?.add("maxTs:$id")
-                    maxTs[id] ?: 0L
+                    "${counts[id] ?: 0}:${maxTs[id] ?: 0L}:0:0:0:0"
                 }
                 else -> throw UnsupportedOperationException("the stored gate must not call ${method.name}")
             }
@@ -83,14 +78,14 @@ class StressWidgetStoredGateTest {
         )
 
         assertEquals(
-            "whoop-active=3:300,whoop-alias=7:700,my-whoop=11:1100|day=19675",
+            "whoop-active=3:300:0:0:0:0,whoop-alias=7:700:0:0:0:0,my-whoop=11:1100:0:0:0:0|day=19675",
             fp,
         )
         assertEquals(
             listOf(
-                "count:whoop-active", "maxTs:whoop-active",
-                "count:whoop-alias", "maxTs:whoop-alias",
-                "count:my-whoop", "maxTs:my-whoop",
+                "inputs:whoop-active",
+                "inputs:whoop-alias",
+                "inputs:my-whoop",
             ),
             seen,
         )
@@ -156,7 +151,7 @@ class StressWidgetStoredGateTest {
         assertTrue(
             "the screen's periodic re-read gate must use the union witness",
             screen.contains("val source = effectiveActiveStrapId(publishedSource, vm.deviceId)") &&
-                screen.contains("vm.repo.hrUnionFingerprint(source, window.fromEpochSecond, nowSeconds)"),
+                screen.contains("vm.repo.stressInputFingerprint(source, window.fromEpochSecond, nowSeconds)"),
         )
         assertTrue(
             "the worker's stored gate must route through storedFingerprint",
@@ -179,7 +174,7 @@ class StressWidgetStoredGateTest {
         val appleProducer = source("Strand/Data/StressDayCurve.swift")
         assertTrue(
             "the Apple producer must gate on the per-id union witness",
-            appleProducer.contains("await repo.hrFingerprintUnion(from: from, to: to)"),
+            appleProducer.contains("await repo.stressInputFingerprint(from: from, to: to)"),
         )
         assertFalse(
             "the superseded summed witness must not come back",
