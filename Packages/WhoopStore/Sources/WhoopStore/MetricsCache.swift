@@ -309,6 +309,7 @@ extension WhoopStore {
         }
     }
 
+    /// Kotlin twin: `WhoopRepository.updateEditedSleepVitals`.
     /// Save a fresh calculation only while the same correction still owns this immutable key.
     /// Missing data clears a stale result. A second edit or a deletion during analysis wins.
     @discardableResult

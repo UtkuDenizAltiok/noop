@@ -34,6 +34,7 @@ import WhoopStore
     }
     fileprivate struct CachedCycle {
         let key: String; let count: SleepAwareStepCounter.Count
+        let ticksByOwner: [String: Int]
         let pages: Int; let samples: Int; let evaluated: Bool
     }
     /// A cycle's Effort and calories, with the key of the inputs they were computed from.
@@ -93,6 +94,7 @@ import WhoopStore
                         candidates: [(owner: String, priority: Int)], physiologyOwners: [String],
                         workouts: [WorkoutRow], windowStart: Int,
                         now: Int, offsetSec: Int, habitualMidsleepSec: Int?, ticksPerStep: Double,
+                        learnedScales: [String: Double] = [:],
                         mode: DayCycleMode, cache: Cache,
                         profile: UserProfile, maxHROverride: Double?, effortMethod: StrainScorer.Method,
                         recoveryReader: BoundaryRecoveryReader? = nil,
@@ -288,6 +290,7 @@ import WhoopStore
             var cached = cache.cycles[window.sleepId]
             if cached?.key != key {
                 var count = SleepAwareStepCounter.Count.empty, pages = 0, samples = 0, evaluated = false
+                var ticksByOwner: [String: Int] = [:]
                 for (index, segment) in segments.enumerated() {
                     let hasClasses = try await store.hasStepActivityClasses(
                         deviceId: segment.owner, from: segment.onset, to: segment.endExclusive)
@@ -312,13 +315,18 @@ import WhoopStore
                         deviceId: segment.owner, from: segment.onset, to: segment.endExclusive)
                     accumulator.observeMotion(gravityCount: motion?.gravity ?? 0, auxCount: motion?.aux ?? 0)
                     if segmentSamples >= 2 { evaluated = true }
-                    count = count.adding(accumulator.finish())
+                    let part = accumulator.finish()
+                    ticksByOwner[segment.owner, default: 0] += part.totalTicks
+                    count = count.adding(part)
                 }
-                cached = CachedCycle(key: key, count: count, pages: pages, samples: samples, evaluated: evaluated)
+                cached = CachedCycle(key: key, count: count, ticksByOwner: ticksByOwner,
+                                     pages: pages, samples: samples, evaluated: evaluated)
                 cache.cycles[window.sleepId] = cached
             }
             guard let result = cached, result.evaluated else { continue }
-            let scaled = Int((Double(result.count.totalTicks) / max(ticksPerStep, 0.5)).rounded())
+            let scales = StepCalibration.Scales(manual: ticksPerStep, byOwner: learnedScales)
+            let scaled = scales.count(ticks: result.ticksByOwner)
+            let used = result.ticksByOwner.keys.sorted().map { String(scales.divisor(for: $0)) }.joined(separator: ",")
             steps[day] = scaled
             let status = active ? "active" : "closed"
             trace?("stepsCycle wakeDay=\(day) status=\(status) onsetTs=\(window.onset) "
@@ -329,7 +337,7 @@ import WhoopStore
                 + "rejectedClass=\(result.count.rejectedActivityClassTicks) "
                 + "rejectedImplausible=\(result.count.rejectedImplausibleTicks) "
                 + "gravitySamples=\(result.count.gravitySamplesAvailable) auxSamples=\(result.count.auxSamplesAvailable) "
-                + "ticksPerStep=\(ticksPerStep) scaledSteps=\(scaled)")
+                + "ticksPerStep=\(used) scaledSteps=\(scaled)")
             } catch {
                 trace?("stepsCycle wakeDay=\(day) status=error error=databaseRead")
                 continue windowLoop

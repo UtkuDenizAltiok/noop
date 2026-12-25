@@ -78,6 +78,9 @@ final class HighHRAlertMonitor: ObservableObject {
             return
         }
         logSettledSettings(now: now)
+        // The engine remembers its last decision through a short gap. A rejected packet
+        // cannot turn the waiting screen back into an active warning.
+        guard HighHRAlertEngine.validBpm.contains(bpm) else { return }
         let decision = engine.ingest(bpm: bpm, at: now.timeIntervalSince1970, config: prefs.config)
         let average = Int((decision.averageBpm ?? 0).rounded())
         let recent = decision.recentBpm ?? 0
@@ -138,6 +141,15 @@ final class HighHRAlertMonitor: ObservableObject {
             break
         }
         setStatus(.waiting)
+    }
+
+    /// A different source has to cover its own full interval. A short gap on the same
+    /// strap still uses the normal coverage rule.
+    func sourceChanged() {
+        heartRateCleared()
+        engine.reset()
+        endEpisode()
+        lastBuzzDelivered = false
     }
 
     /// The card changed the switch, the limit or the duration. Switching on or off is logged at once; a changed

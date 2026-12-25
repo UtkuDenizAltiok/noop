@@ -3857,7 +3857,7 @@ fun SettingsScreen(
                                     updChecking = true
                                     updResult = null
                                     scope.launch {
-                                        updResult = UpdateCheck.check(BuildConfig.VERSION_NAME)
+                                        updResult = UpdateCheck.check(UpdateCheck.installedVersion)
                                         updChecking = false
                                     }
                                 }

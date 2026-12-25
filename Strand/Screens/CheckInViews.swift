@@ -368,13 +368,17 @@ enum LabSnapshot {
 
         // The iPhone step calibration (`StepCalibration`): the divisor in use, the last result and the paired
         // windows behind it, so the developer can check the ratio against the strap's own records.
-        let windows = UserDefaults.standard.data(forKey: StepCalibration.windowsKey)
+        let calibrationBook = StepCalibration.book
+        let windowData = calibrationBook.latest == repo.deviceId
+            ? UserDefaults.standard.data(forKey: StepCalibration.windowsKey) : nil
+        let windows = windowData
             .flatMap { try? JSONDecoder().decode([StepCalibration.Pair].self, from: $0) } ?? []
         var calibration: [String: Any] = ["enabled": StepCalibration.isEnabled,
                                           "phoneStepsAllowed": StepCalibration.phoneStepsAllowed,
-                                          "ticksPerStepInUse": profile.stepTicksPerStep,
+                                          "ticksPerStepInUse": StepCalibration.scales(manual: profile.stepTicksPerStep)
+                                              .divisor(for: repo.deviceId),
                                           "windows": windows.map { [$0.start, $0.phoneSteps, $0.strapTicks] }]
-        if let result = StepCalibration.lastResult {
+        if let result = calibrationBook.entries[repo.deviceId]?.result {
             calibration["result"] = ["ticksPerStep": result.ticksPerStep, "windows": result.windows,
                                      "phoneSteps": result.phoneSteps, "at": result.at] as [String: Any]
         }

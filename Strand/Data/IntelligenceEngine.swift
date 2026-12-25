@@ -897,6 +897,7 @@ final class IntelligenceEngine: ObservableObject {
         #if os(iOS)
         profile.refreshScoringInputs()
         #endif
+        let stepScales = StepCalibration.scales(manual: profile.stepTicksPerStep)
         let up = UserProfile(weightKg: profile.weightKg, heightCm: profile.heightCm,
                              age: Double(profile.age), sex: profile.sex,
                              stepTicksPerStep: profile.stepTicksPerStep)
@@ -1232,6 +1233,8 @@ final class IntelligenceEngine: ObservableObject {
                 let owner = await Self.resolveDayOwner(day: day, from: from, to: to, store: store,
                                                        devices: regDevices, activeId: regActiveId,
                                                        registry: registry, fallbackDeviceId: ownerFallbackId)
+                var dayProfile = up
+                dayProfile.stepTicksPerStep = stepScales.divisor(for: owner)
 
                 // ── #1005 BATTERY: per-day reuse (see `dayScanCache`) ───────────────────────────────
                 // Reuse this night's already-scored `DayScan` when its scored inputs are provably unchanged
@@ -1284,7 +1287,8 @@ final class IntelligenceEngine: ObservableObject {
                             // watermark gate above, never this one. Both reads are index-only aggregates
                             // over the same `(deviceId, ts)` keys; a miss costs the 7 full stream reads
                             // this gate exists to skip.
-                            streams: streamFp + "|rrAlias5=\(activeWhoop5RR && owner == Repository.whoopSource)",
+                            streams: streamFp + "|rrAlias5=\(activeWhoop5RR && owner == Repository.whoopSource)"
+                                + "|stepScale=\(dayProfile.stepTicksPerStep.bitPattern)",
                             // #1575: `hrvTraceActive &&` matters. With the HRV trace OFF no detail
                             // line is ever produced, so the flag describes nothing — but it would still
                             // flip at midnight and invalidate yesterday, charging EVERY user an extra
@@ -1551,7 +1555,7 @@ final class IntelligenceEngine: ObservableObject {
                                                      skinTempAnchorRaw: skinAnchorRaw,   // #938 second capture
                                                      skinTempWornToleranceSec: skinWornToleranceSec,   // #1467
                                                      spo2: spo2,                   // #93
-                                                     profile: up, baselines: baselines1, maxHROverride: maxHR,
+                                                     profile: dayProfile, baselines: baselines1, maxHROverride: maxHR,
                                                      tzOffsetSeconds: tzOffset, wristOff: wristOff,
                                                      sleepNeedHours: sleepNeedHours,
                                                      sleepConsistency: sleepConsistency,
@@ -1773,7 +1777,7 @@ final class IntelligenceEngine: ObservableObject {
                 if stepsTraceActive && !daySteps.isEmpty {
                     stepsTrace = StepsEstimateEngine.rawCounterTrace(
                         daySteps: daySteps, dayKey: day, tzOffsetSeconds: tzOffset,
-                        ticksPerStep: up.stepTicksPerStep)
+                        ticksPerStep: dayProfile.stepTicksPerStep)
                 }
                 // ── RHR floor-vs-mean diagnostic (#691) ────────────────────────────────────────────────
                 // Make the recurring "NOOP's resting HR reads LOWER than my sleeping-HR app" reports
@@ -2166,7 +2170,7 @@ final class IntelligenceEngine: ObservableObject {
             now: now,
             offsetSec: tzOffset,
             habitualMidsleepSec: habitualMidsleepSec,
-            ticksPerStep: up.stepTicksPerStep,
+            ticksPerStep: up.stepTicksPerStep, learnedScales: stepScales.byOwner,
             mode: dayCycleMode,
             cache: dayCycleCache,
             profile: up,

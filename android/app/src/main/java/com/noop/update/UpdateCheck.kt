@@ -24,7 +24,37 @@ import java.net.URL
  */
 object UpdateCheck {
 
-    private const val ENDPOINT = "https://api.github.com/repos/ryanbr/noop/releases/latest"
+    private const val ENDPOINT = "https://api.github.com/repos/UtkuDenizAltiok/noop/releases/tags/testing-latest"
+
+    internal const val PAGE = "https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest"
+
+    val installedVersion: String
+        get() = com.noop.BuildConfig.VERSION_NAME.substringBefore("-") + " (" + com.noop.BuildConfig.VERSION_CODE + ")"
+
+    internal fun release(json: JSONObject, currentVersion: String, debug: Boolean): Result {
+        if (json.optString("tag_name") != "testing-latest" || json.optString("html_url") != PAGE ||
+            json.opt("draft") != false) return Result.Failed
+        val body = json.optString("body")
+        val header = body.substringBefore("\n").trim().split(" ")
+        if (header.size != 11 || header[0] != "NOOP" || header[2] != "·" || header[3] != "iPhone" ||
+            header[5] != "·" || header[6] != "macOS" || header[8] != "·" || header[9] != "Android") return Result.Failed
+        val version = header[1]
+        val parts = version.split(".")
+        val builds = listOf(header[4], header[7], header[10])
+        if (parts.size != 3 || (parts + builds).any { it.length !in 1..9 || !it.all { c -> c in '0'..'9' } } ||
+            builds.any { it.toInt() <= 0 }) return Result.Failed
+        val prefix = if (debug) "NOOP-android-debug-v" else "NOOP-android-v"
+        val file = prefix + version + ".apk"
+        val assets = json.optJSONArray("assets") ?: return Result.Failed
+        if ((0 until assets.length()).none { i ->
+                val asset = assets.optJSONObject(i)
+                asset?.optString("name") == file && asset.optString("state") == "uploaded" && asset.optLong("size") > 0
+            }) return Result.Failed
+        val latest = version + " (" + builds[2] + ")"
+        return if (isNewer(latest, currentVersion)) {
+            Result.Available(latest, PAGE, cleanNotes(body.substringAfter("\n", "")))
+        } else Result.UpToDate(latest)
+    }
 
     sealed interface Result {
         data class UpToDate(val version: String) : Result
@@ -45,11 +75,7 @@ object UpdateCheck {
             try {
                 if (conn.responseCode != 200) return@runCatching Result.Failed
                 val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                val latest = json.getString("tag_name").removePrefix("v")
-                val url = json.getString("html_url")
-                val notes = cleanNotes(json.optString("body", ""))
-                if (isNewer(latest, currentVersion)) Result.Available(latest, url, notes)
-                else Result.UpToDate(latest)
+                release(json, currentVersion, com.noop.BuildConfig.DEBUG)
             } finally {
                 conn.disconnect()
             }
@@ -74,7 +100,7 @@ object UpdateCheck {
     }
 
     private fun segments(s: String): List<Int> =
-        s.trim().removePrefix("v").removePrefix("V")
+        s.trim().replace(" (", ".").removePrefix("v").removePrefix("V")
             .takeWhile { it.isDigit() || it == '.' }   // stop at "-demo" / build metadata
             .split(".")
             .mapNotNull { it.toIntOrNull() }

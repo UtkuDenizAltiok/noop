@@ -7,6 +7,37 @@ import XCTest
 /// most NOOP can do is notice a release and say so. These rules decide when it may look, and when the
 /// result is worth a row in the Updates inbox.
 final class UpdateAvailabilityTests: XCTestCase {
+    @MainActor
+    func testRollingReleaseBuildsAndFilesStayPlatformSpecific() async throws {
+        let header = "NOOP 13.0.0 · iPhone 445 · macOS 201 · Android 560"
+        let ios = "NOOP-ios-unsigned-v13.0.0.ipa"
+        let mac = "NOOP-macos-v13.0.0.zip"
+        let read: (String, String, Bool, String) throws -> UpdateChecker.Release? = { title, file, phone, url in
+            let data = try JSONSerialization.data(withJSONObject: [
+                "tag_name": "testing-latest", "html_url": url, "draft": false,
+                "body": title + "\n\nA small fix\nDownloads\nMore",
+                "assets": [["name": file, "size": 20, "state": "uploaded"]]
+            ])
+            return UpdateChecker.release(from: data, iPhone: phone)
+        }
+        let page = "https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest"
+        let phone = try XCTUnwrap(read(header, ios, true, page))
+        XCTAssertEqual(phone.version, "13.0.0 (445)")
+        XCTAssertEqual(phone.url.absoluteString, page)
+        XCTAssertEqual(phone.notes, "A small fix")
+        XCTAssertEqual(try read(header, mac, false, page)?.version, "13.0.0 (201)")
+        XCTAssertNil(try read(header, mac, true, page))
+        XCTAssertNil(try read(header, ios, true, page + "/elsewhere"))
+        XCTAssertNil(try read(header + "0 more", ios, true, page))
+        XCTAssertNil(try read(header.replacingOccurrences(of: "445", with: "0"), ios, true, page))
+        XCTAssertTrue(UpdateAvailability.shouldPost(latest: phone.version, current: "13.0.0 (444)",
+                                                   lastPostedVersion: nil))
+        XCTAssertFalse(UpdateAvailability.shouldPost(latest: phone.version, current: "13.0.0 (445)",
+                                                    lastPostedVersion: nil))
+        XCTAssertFalse(UpdateAvailability.shouldPost(latest: phone.version, current: "13.1.0 (1)",
+                                                    lastPostedVersion: nil))
+    }
+
 
     private let day = UpdateAvailability.checkInterval
 

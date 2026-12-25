@@ -1626,7 +1626,7 @@ fun NoopRoot() {
         val termsCurrent =
             prefs.getString(NoopPrefs.KEY_ACCEPTED_TERMS_VERSION, "") == Terms.CURRENT_VERSION
         if (onboarded && termsCurrent) {
-            com.noop.update.UpdateWatch.runIfDue(context, BuildConfig.VERSION_NAME)
+            com.noop.update.UpdateWatch.runIfDue(context, com.noop.update.UpdateCheck.installedVersion)
         }
     }
 

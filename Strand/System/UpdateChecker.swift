@@ -28,7 +28,7 @@ final class UpdateChecker: ObservableObject {
 
     @Published var state: State = .idle
 
-    private static let endpoint = URL(string: "https://api.github.com/repos/ryanbr/noop/releases/latest")!
+    private static let endpoint = URL(string: "https://api.github.com/repos/UtkuDenizAltiok/noop/releases/tags/testing-latest")!
 
     /// One release read. Shared by the button and the automatic check (#1659) so there is exactly one
     /// copy of the endpoint, the headers and the parsing — a second copy is how the two would drift into
@@ -39,18 +39,46 @@ final class UpdateChecker: ObservableObject {
         let notes: String
     }
 
+    static let page = "https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest"
+
+    /// The rolling tag stays the same across builds. Accept only the release header generated
+    /// after packaging and require the matching platform file to be available.
+    static func release(from data: Data, iPhone: Bool) -> Release? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["tag_name"] as? String == "testing-latest", json["html_url"] as? String == page,
+              json["draft"] as? Bool == false,
+              let body = json["body"] as? String,
+              let assets = json["assets"] as? [[String: Any]] else { return nil }
+        let lines = body.components(separatedBy: "\n")
+        let header = (lines.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let fields = header.components(separatedBy: " ")
+        guard fields.count == 11, fields[0] == "NOOP", fields[2] == "·", fields[3] == "iPhone",
+              fields[5] == "·", fields[6] == "macOS", fields[8] == "·", fields[9] == "Android" else { return nil }
+        let version = fields[1]
+        let parts = version.components(separatedBy: ".")
+        let builds = [fields[4], fields[7], fields[10]]
+        guard parts.count == 3, (parts + builds).allSatisfy({ part in
+            !part.isEmpty && part.count <= 9 && part.allSatisfy { $0.isASCII && $0.isNumber }
+        }), builds.allSatisfy({ (Int($0) ?? 0) > 0 }) else { return nil }
+        let file = iPhone ? "NOOP-ios-unsigned-v\(version).ipa" : "NOOP-macos-v\(version).zip"
+        guard assets.contains(where: {
+            $0["name"] as? String == file && $0["state"] as? String == "uploaded" && ($0["size"] as? Int ?? 0) > 0
+        }), let url = URL(string: page) else { return nil }
+        return Release(version: "\(version) (\(iPhone ? builds[0] : builds[1]))",
+                       url: url, notes: cleanNotes(lines.dropFirst().joined(separator: "\n")))
+    }
+
     static func fetchLatest() async -> Release? {
         do {
             var req = URLRequest(url: Self.endpoint, timeoutInterval: 12)
             req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             let (data, resp) = try await URLSession.shared.data(for: req)
-            guard (resp as? HTTPURLResponse)?.statusCode == 200,
-                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let tag = json["tag_name"] as? String,
-                  let urlString = json["html_url"] as? String,
-                  let url = URL(string: urlString) else { return nil }
-            let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
-            return Release(version: latest, url: url, notes: cleanNotes(json["body"] as? String ?? ""))
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            #if os(iOS)
+            return release(from: data, iPhone: true)
+            #else
+            return release(from: data, iPhone: false)
+            #endif
         } catch {
             return nil
         }
@@ -64,7 +92,7 @@ final class UpdateChecker: ObservableObject {
                 state = .failed
                 return
             }
-            state = VersionCheck.isNewer(release.version, than: currentVersion)
+            state = UpdateAvailability.isNewer(release.version, than: currentVersion)
                 ? .available(version: release.version, url: release.url, notes: release.notes)
                 : .upToDate(version: release.version)
         }

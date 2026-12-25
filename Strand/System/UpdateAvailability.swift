@@ -52,6 +52,12 @@ enum UpdateAvailability {
         return now - lastCheckedAt >= interval
     }
 
+    /// Treat a build in parentheses as the last numeric segment for rolling releases.
+    static func isNewer(_ latest: String, than current: String) -> Bool {
+        let key: (String) -> String = { $0.replacingOccurrences(of: " (", with: ".") }
+        return VersionCheck.isNewer(key(latest), than: key(current))
+    }
+
     /// Is this result worth a row in the inbox?
     ///
     /// ONCE PER VERSION. [lastPostedVersion] is persisted, so a user who reads the row and does nothing —
@@ -59,7 +65,7 @@ enum UpdateAvailability {
     /// again tomorrow, and the day after. An app that nags about something the user cannot act on quickly
     /// teaches people to ignore the bell, which costs more than the feature is worth.
     static func shouldPost(latest: String, current: String, lastPostedVersion: String?) -> Bool {
-        guard VersionCheck.isNewer(latest, than: current) else { return false }
+        guard isNewer(latest, than: current) else { return false }
         return latest != lastPostedVersion
     }
 
@@ -75,7 +81,7 @@ enum UpdateAvailability {
     /// update — and the stale row would otherwise outlive the feature that made it.
     static func shouldPruneAnnouncement(lastPostedVersion: String?, current: String) -> Bool {
         guard let posted = lastPostedVersion, !posted.isEmpty else { return false }
-        return !VersionCheck.isNewer(posted, than: current)
+        return !isNewer(posted, than: current)
     }
 
     /// Assemble the row's body from ALREADY-LOCALIZED fragments.
@@ -120,7 +126,10 @@ enum UpdateWatch {
     /// from SettingsView, which had it private, so the button and the automatic check cannot disagree
     /// about what version is installed.
     static var installedVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? AppChangelog.currentVersion
+        let info = Bundle.main.infoDictionary
+        let version = (info?["CFBundleShortVersionString"] as? String) ?? AppChangelog.currentVersion
+        guard let build = info?["CFBundleVersion"] as? String else { return version }
+        return "\(version) (\(build))"
     }
 
     /// Re-entrancy guard. `runIfDue` is called from `.onAppear`, which is not guaranteed to fire once,

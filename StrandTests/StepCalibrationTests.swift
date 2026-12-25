@@ -19,6 +19,50 @@ final class StepCalibrationTests: XCTestCase {
         }
     }
 
+    func testSwitchReturnManualOverrideAndMixedCounterCycle() throws {
+        var book = StepCalibration.Book()
+        let oldFit = StepCalibration.Result(ticksPerStep: 1.25, windows: 8, phoneSteps: 6400, at: 100)
+        book.record(oldFit, id: "original", now: 100, fallback: 1)
+        XCTAssertFalse(book.due("original", now: 200))
+        XCTAssertTrue(book.due("replacement", now: 200))
+        XCTAssertTrue(book.due("original", now: 50))
+        book.record(nil, id: "replacement", now: 200, fallback: 1)
+        XCTAssertNil(book.entries["replacement"]?.result)
+        let first = book.scales(manual: 1, enabled: true)
+        XCTAssertEqual(first.count(ticks: ["original": 1250]), 1000)
+        XCTAssertEqual(first.count(ticks: ["replacement": 1250]), 1250)
+        XCTAssertEqual(first.count(ticks: ["original": 1250, "replacement": 1250]), 2250)
+        let newFit = StepCalibration.Result(ticksPerStep: 2, windows: 8, phoneSteps: 7200, at: 300)
+        book.record(newFit, id: "replacement", now: 300, fallback: 1)
+        book.record(nil, id: "original", now: 400, fallback: 1)
+        let reloaded = StepCalibration.Book.read(try JSONEncoder().encode(book))
+        XCTAssertEqual(reloaded, book)
+        let learned = reloaded.scales(manual: 1, enabled: true)
+        XCTAssertEqual(learned.count(ticks: ["original": 1250, "replacement": 2000]), 2000)
+        XCTAssertEqual(learned.count(ticks: ["original": 1, "replacement": 1]), 1)
+        XCTAssertEqual(reloaded.scales(manual: 1.5, enabled: false).count(ticks: ["original": 1500]), 1000)
+        XCTAssertEqual(learned.divisor(for: "unknown"), 1)
+        XCTAssertNil(StepCalibration.Book.read(Data([0])).entries["original"])
+    }
+
+    func testMigrateOnlyWithEightReproduciblePairsFromExactlyOneSource() async throws {
+        let pairs = (0..<8).map { calPair(800, 1000, $0) }
+        let result = try XCTUnwrap(StepCalibration.calibrate(pairs, now: 100))
+        let candidates = ["old", "new", "old"]
+        let matched = try await StepCalibration.legacyOwner(result, pairs: pairs, manual: 1.25,
+            candidates: candidates) { id, start in id == "old" ? self.walk(start: start) : [] }
+        XCTAssertEqual(matched, "old")
+        let ambiguous = try await StepCalibration.legacyOwner(result, pairs: pairs, manual: 1.25,
+            candidates: candidates) { _, start in self.walk(start: start) }
+        XCTAssertNil(ambiguous)
+        let missing = try await StepCalibration.legacyOwner(result, pairs: pairs, manual: 1.25,
+            candidates: candidates) { _, start in start == pairs[0].start ? [] : self.walk(start: start) }
+        XCTAssertNil(missing)
+        let manual = try await StepCalibration.legacyOwner(result, pairs: pairs, manual: 1.15,
+            candidates: candidates) { _, _ in XCTFail("manual scale should not probe any history"); return [] }
+        XCTAssertNil(manual)
+    }
+
     func testRequireEverySecondForCalibrationButKeepOrdinarySteps() {
         let start = 1_800_000_000
         let full = walk(start: start)

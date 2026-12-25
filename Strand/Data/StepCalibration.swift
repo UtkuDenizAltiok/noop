@@ -25,9 +25,9 @@ enum StepCalibration {
 
     /// The setting: calibrate with the iPhone automatically. On unless the wearer turns it off.
     static let enabledKey = "steps.calibrateWithPhone"
-    /// The last result, as JSON (`Result`).
+    /// Legacy unscoped result, as JSON (`Result`).
     static let resultKey = "steps.phoneCalibration"
-    /// When it last ran (unix seconds); it runs at most once in `minimumIntervalSeconds`.
+    /// Legacy run timestamp. New comparisons use each source's `minimumIntervalSeconds`.
     static let lastRunKey = "steps.phoneCalibration.lastRun"
     /// The last run's qualifying windows, for the developer file (`LabSnapshot`), as JSON.
     static let windowsKey = "steps.phoneCalibration.windows"
@@ -93,10 +93,96 @@ enum StepCalibration {
         return StepsCounter.stepsInWindow(samples)
     }
 
-    /// The last stored result, if any.
-    static var lastResult: Result? {
-        guard let data = UserDefaults.standard.data(forKey: resultKey) else { return nil }
-        return try? JSONDecoder().decode(Result.self, from: data)
+    // Only the iPhone learns from the phone. Keep its fits local and separate from the
+    // portable manual setting. A device identifier must never enter a lab result or backup.
+    static let bookKey = "steps.phoneCalibration.bySource"
+
+    struct Entry: Codable, Equatable {
+        var lastRun: Int
+        var result: Result?
+        var divisor: Double?
+    }
+
+    struct Book: Codable, Equatable {
+        var entries: [String: Entry] = [:]
+        var latest: String?
+
+        static func read(_ data: Data?) -> Self {
+            data.flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? Self()
+        }
+
+        func due(_ id: String, now: Int) -> Bool {
+            guard let last = entries[id]?.lastRun, last <= now else { return true }
+            return last <= now - minimumIntervalSeconds
+        }
+
+        /// A failed comparison keeps that strap's earlier divisor. Never copy a different strap's.
+        mutating func record(_ result: Result?, id: String, now: Int, fallback: Double) {
+            var entry = entries[id] ?? Entry(lastRun: now)
+            if let result, ratioBounds.contains(result.ticksPerStep), result.windows >= minWindows {
+                let previous = entry.divisor ?? fallback
+                if abs(previous - result.ticksPerStep) >= 0.02 { entry.divisor = result.ticksPerStep }
+                entry.result = result
+            }
+            entry.lastRun = now
+            entries[id] = entry
+            latest = id
+        }
+
+        func scales(manual: Double, enabled: Bool) -> Scales {
+            let byOwner: [String: Double] = enabled ? entries.compactMapValues { entry in
+                guard let value = entry.divisor, ratioBounds.contains(value) else { return nil }
+                return value
+            } : [:]
+            return Scales(manual: manual, byOwner: byOwner)
+        }
+    }
+
+    struct Scales: Sendable {
+        let manual: Double
+        var byOwner: [String: Double] = [:]
+
+        func divisor(for owner: String) -> Double { byOwner[owner] ?? manual }
+
+        /// Keep counter streams separate, sum fractional steps and round only once per cycle.
+        func count(ticks: [String: Int]) -> Int {
+            let owners = ticks.keys.sorted()
+            guard !owners.allSatisfy({ divisor(for: $0) == manual }) else {
+                return Int((Double(ticks.values.reduce(0, +)) / max(manual, 0.5)).rounded())
+            }
+            let total = owners.reduce(0.0) { $0 + Double(ticks[$1] ?? 0) / max(divisor(for: $1), 0.5) }
+            return Int(total.rounded())
+        }
+    }
+
+    static var book: Book { Book.read(UserDefaults.standard.data(forKey: bookKey)) }
+
+    static func scales(manual: Double) -> Scales {
+        #if os(iOS)
+        book.scales(manual: manual, enabled: isEnabled)
+        #else
+        Scales(manual: manual)
+        #endif
+    }
+
+    /// Attribute an old, unlabelled fit only if the stored pairs reproduce it and a single
+    /// registered source reproduces all eight counter deltas. Unknown/manual values stay put.
+    static func legacyOwner(_ result: Result, pairs: [Pair], manual: Double, candidates: [String],
+                            read: (String, Int) async throws -> [StepSample]) async throws -> String? {
+        guard result.ticksPerStep == manual, manual != 1,
+              calibrate(pairs, now: result.at) == result else { return nil }
+        let proof = pairs.filter(qualifies).suffix(minWindows)
+        guard Set(proof.map(\.start)).count == minWindows else { return nil }
+        var matched: String?
+        candidate: for id in Set(candidates) {
+            for pair in proof {
+                let rows = try await read(id, pair.start)
+                guard pairedTicks(rows, start: pair.start) == pair.strapTicks else { continue candidate }
+            }
+            guard matched == nil else { return nil }
+            matched = id
+        }
+        return matched
     }
 
     static var isEnabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
@@ -154,6 +240,8 @@ enum StepCalibration {
                          force: Bool = false) async -> Result? {
         #if os(iOS)
         guard isEnabled, !running, CMPedometer.isStepCountingAvailable() else { return nil }
+        let id = repo.deviceId
+        let manual = profile.stepTicksPerStep
         running = true
         defer { running = false }
         if force, phoneAccess == .notAsked {
@@ -166,11 +254,33 @@ enum StepCalibration {
                 do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return nil }
             }
         }
-        guard phoneStepsAllowed else { return nil }
+        guard let store = await repo.storeHandle(), repo.deviceId == id, isEnabled else { return nil }
+        let defaults = UserDefaults.standard
+        var history = book
         let now = Int(Date().timeIntervalSince1970)
-        if !force, now - UserDefaults.standard.integer(forKey: lastRunKey) < minimumIntervalSeconds { return nil }
-        guard let store = await repo.storeHandle() else { return nil }
-        let id = repo.deviceId
+        if history.entries.isEmpty, let old = defaults.data(forKey: resultKey),
+           let result = try? JSONDecoder().decode(Result.self, from: old),
+           let bytes = defaults.data(forKey: windowsKey),
+           let windows = try? JSONDecoder().decode([Pair].self, from: bytes),
+           let devices = try? DeviceRegistryStore(dbQueue: store.registryWriter).all(),
+           let owner = try? await legacyOwner(result, pairs: windows, manual: manual,
+               candidates: devices.map(\.id) + [id, Repository.whoopSource], read: { source, start in
+                   try await store.stepSamples(deviceId: source, from: start, to: start + windowSeconds,
+                                               limit: windowSeconds + 1)
+               }) {
+            guard isEnabled, !Task.isCancelled, repo.deviceId == id, profile.stepTicksPerStep == manual else { return nil }
+            history.entries[owner] = Entry(lastRun: result.at, result: result, divisor: result.ticksPerStep)
+            history.latest = owner
+            guard let data = try? JSONEncoder().encode(history) else { return nil }
+            defaults.set(data, forKey: bookKey)
+            // The profile is now solely the manual fallback. The old owner keeps its own fit.
+            profile.stepTicksPerStep = 1
+            defaults.removeObject(forKey: resultKey)
+            defaults.removeObject(forKey: lastRunKey)
+            await intelligence.analyzeRecent()
+        }
+        let fallback = profile.stepTicksPerStep
+        guard phoneStepsAllowed, repo.deviceId == id, isEnabled, force || history.due(id, now: now) else { return nil }
         let firstHour = (now - lookbackDays * 86_400) / 3600 * 3600 + 3600
         guard let latest = try? await store.stepSampleBefore(deviceId: id, before: now + 1),
               latest.ts >= firstHour + windowSeconds else { return nil }
@@ -196,14 +306,17 @@ enum StepCalibration {
             }
         }
         guard !Task.isCancelled, isEnabled, phoneStepsAllowed, repo.deviceId == id else { return nil }
-        UserDefaults.standard.set(now, forKey: lastRunKey)
-        if let data = try? JSONEncoder().encode(Array(pairs.suffix(300))) {
-            UserDefaults.standard.set(data, forKey: windowsKey)
-        }
-        guard let result = calibrate(pairs, now: now) else { return nil }
-        if let data = try? JSONEncoder().encode(result) { UserDefaults.standard.set(data, forKey: resultKey) }
-        if abs(profile.stepTicksPerStep - result.ticksPerStep) >= 0.02 {
-            profile.stepTicksPerStep = result.ticksPerStep
+        guard fallback == profile.stepTicksPerStep else { return nil }
+        let previous = history.scales(manual: fallback, enabled: true).divisor(for: id)
+        let result = calibrate(pairs, now: now)
+        history.record(result, id: id, now: now, fallback: fallback)
+        guard let data = try? JSONEncoder().encode(history),
+              let windows = try? JSONEncoder().encode(Array(pairs.suffix(300))) else { return nil }
+        defaults.set(windows, forKey: windowsKey)
+        defaults.set(data, forKey: bookKey)
+        defaults.removeObject(forKey: resultKey)
+        defaults.removeObject(forKey: lastRunKey)
+        if previous != history.scales(manual: fallback, enabled: true).divisor(for: id) {
             await intelligence.analyzeRecent()
         }
         return result

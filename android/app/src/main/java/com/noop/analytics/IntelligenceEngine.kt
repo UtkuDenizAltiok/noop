@@ -2002,40 +2002,8 @@ object IntelligenceEngine {
             persistStepsCalibration = persistStepsCalibration,
             stepsTraceSink = stepsTraceSink,
         )
-        // DURABILITY GUARD (iOS PR #395 cachedSleepKept): drop any freshly-detected session that
-        // time-overlaps a night the user has already hand-corrected. A detected onset can drift
-        // second-to-second as more raw data arrives, so without this the re-detected night would upsert
-        // as a SECOND row beside the edited one (different startTs ⇒ no ON CONFLICT match), and the
-        // mergeSleep / daily aggregate would DOUBLE-COUNT both into an inflated time-in-bed AND the edit
-        // would visually revert. The edited row is already stored (it carries userEdited=1 and is never
-        // re-emitted here , the engine only writes detected twins), so we simply don't re-insert its
-        // detected twin. Sleep has no window replacement pass, so this IS the idempotency guard for the
-        // edited case. Overlap uses the edit's EFFECTIVE window. (#318)
-        val editedWindows = editedRows.map { it.effectiveStartTs to it.endTs }
-        // #33: also drop any re-detected night the user has DELETED: a dismissedSleep tombstone keeps it
-        // from regenerating, mirroring the dismissedWorkout guard. Overlap (not exact startTs) because a
-        // re-detected onset drifts as more raw data arrives.
-        // #65 3A: dismissedSleeps now reads the UNION of the imported + computed ids, so a tombstone
-        // written under EITHER namespace (an imported night writes "my-whoop", a computed one writes
-        // "my-whoop-noop") is found. The overlap-suppression predicate lives in DismissedSleepGuard,
-        // the JVM-tested twin of Swift's DismissedSleepSpans.
-        val dismissedWindows = repo.dismissedSleeps(importedDeviceId).map { it.startTs to it.endTs }
-        val skipWindows = editedWindows + dismissedWindows
-        for (edit in corrections) {
-            val fresh = sleepRows.firstOrNull {
-                it.startTs == edit.effectiveStartTs && it.endTs == edit.endTs
-            } ?: continue
-            if (fresh.restingHr != edit.restingHr || fresh.avgHrv != edit.avgHrv ||
-                fresh.efficiency != edit.efficiency) {
-                repo.updateEditedSleepVitals(computedId, edit.startTs, fresh.startTs, fresh.endTs,
-                    fresh.efficiency, fresh.restingHr, fresh.avgHrv)
-            }
-        }
-        val editedKeys = corrections.mapTo(HashSet()) { it.startTs }
-        val sleepKept = DismissedSleepGuard.keeping(sleepRows, skipWindows) { it.startTs to it.endTs }
-            .filterNot { it.startTs in editedKeys }
-        IntelligencePersistence.persistDetectedSleepDetails(repo, computedId, sleepKept, scoredNights)
-        val keptStarts = sleepKept.map { it.startTs }.toHashSet()
+        val keptStarts = persistSleepAfterCorrections(repo, importedDeviceId, computedId, sleepRows,
+            editedRows, corrections, scoredNights)
         // ── Overlap-aware banked-sleep heal (#899) ────────────────────────────────────────────────────
         // An unstable strap clock re-banks the SAME night under a shifted timebase, so successive passes
         // detect it at shifted bounds and the upsert above lands a SECOND row beside the stale one (the
@@ -2674,6 +2642,52 @@ object IntelligenceEngine {
         day: String,
         tzOffsetSeconds: Long,
     ): List<SleepSession> = editedRows.filter { AnalyticsEngine.dayString(it.endTs, tzOffsetSeconds) == day }
+
+    /** Keep the conditional edited-session writes outside the JVM scoring coroutine. */
+    private suspend fun persistSleepAfterCorrections(
+        repo: WhoopRepository,
+        importedDeviceId: String,
+        computedId: String,
+        sleepRows: List<SleepSession>,
+        editedRows: List<SleepSession>,
+        corrections: List<SleepSession>,
+        scoredNights: List<DayResult>,
+    ): Set<Long> {
+        // DURABILITY GUARD (iOS PR #395 cachedSleepKept): drop any freshly-detected session that
+        // time-overlaps a night the user has already hand-corrected. A detected onset can drift
+        // second-to-second as more raw data arrives, so without this the re-detected night would upsert
+        // as a SECOND row beside the edited one (different startTs ⇒ no ON CONFLICT match), and the
+        // mergeSleep / daily aggregate would DOUBLE-COUNT both into an inflated time-in-bed AND the edit
+        // would visually revert. The edited row is already stored (it carries userEdited=1 and is never
+        // re-emitted here , the engine only writes detected twins), so we simply don't re-insert its
+        // detected twin. Sleep has no window replacement pass, so this IS the idempotency guard for the
+        // edited case. Overlap uses the edit's EFFECTIVE window. (#318)
+        val editedWindows = editedRows.map { it.effectiveStartTs to it.endTs }
+        // #33: also drop any re-detected night the user has DELETED: a dismissedSleep tombstone keeps it
+        // from regenerating, mirroring the dismissedWorkout guard. Overlap (not exact startTs) because a
+        // re-detected onset drifts as more raw data arrives.
+        // #65 3A: dismissedSleeps now reads the UNION of the imported + computed ids, so a tombstone
+        // written under EITHER namespace (an imported night writes "my-whoop", a computed one writes
+        // "my-whoop-noop") is found. The overlap-suppression predicate lives in DismissedSleepGuard,
+        // the JVM-tested twin of Swift's DismissedSleepSpans.
+        val dismissedWindows = repo.dismissedSleeps(importedDeviceId).map { it.startTs to it.endTs }
+        val skipWindows = editedWindows + dismissedWindows
+        for (edit in corrections) {
+            val fresh = sleepRows.firstOrNull {
+                it.startTs == edit.effectiveStartTs && it.endTs == edit.endTs
+            } ?: continue
+            if (fresh.restingHr != edit.restingHr || fresh.avgHrv != edit.avgHrv ||
+                fresh.efficiency != edit.efficiency) {
+                repo.updateEditedSleepVitals(computedId, edit.startTs, fresh.startTs, fresh.endTs,
+                    fresh.efficiency, fresh.restingHr, fresh.avgHrv)
+            }
+        }
+        val editedKeys = corrections.mapTo(HashSet()) { it.startTs }
+        val sleepKept = DismissedSleepGuard.keeping(sleepRows, skipWindows) { it.startTs to it.endTs }
+            .filterNot { it.startTs in editedKeys }
+        IntelligencePersistence.persistDetectedSleepDetails(repo, computedId, sleepKept, scoredNights)
+        return sleepKept.mapTo(HashSet()) { it.startTs }
+    }
 
     private fun editedCycleDaily(
         result: DayResult,

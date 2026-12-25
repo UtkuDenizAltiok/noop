@@ -729,6 +729,7 @@ final class AppModel: ObservableObject {
         let trimmed = activeId.trimmingCharacters(in: .whitespaces)
         let repoMoved = repo.adoptActiveDeviceId(trimmed)
         guard repoMoved else { return }
+        highHRAlert.sourceChanged()
         live.append(log: "Read spine re-pointed to active device after registry change (#814).")
         await repo.refresh()
         await intelligence.analyzeRecent()

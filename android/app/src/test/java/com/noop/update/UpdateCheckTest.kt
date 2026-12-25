@@ -10,6 +10,31 @@ import org.junit.Test
  * "1.10". Also covers the demo flavour's "-demo" suffix and a leading "v".
  */
 class UpdateCheckTest {
+    @Test fun rollingBuildsRequireTheProjectPageAndCorrectDownload() {
+        val header = "NOOP 13.0.0 · iPhone 445 · macOS 201 · Android 560"
+        val file = "NOOP-android-v13.0.0.apk"
+        val page = "https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest"
+        val asset = org.json.JSONObject().put("name", file).put("state", "uploaded").put("size", 20)
+        val data = org.json.JSONObject().put("body", header + "\n\nA small fix\nDownloads\nMore")
+            .put("tag_name", "testing-latest").put("html_url", page).put("draft", false)
+            .put("assets", org.json.JSONArray().put(asset))
+        val current = "13.0.0 (559)"
+        val result = UpdateCheck.release(data, current, false)
+        assertTrue(result == UpdateCheck.Result.Available("13.0.0 (560)", page, "A small fix"))
+        assertTrue(UpdateCheck.release(data, "13.0.0 (560)", false) is UpdateCheck.Result.UpToDate)
+        assertTrue(UpdateCheck.release(data, "13.1.0 (1)", false) is UpdateCheck.Result.UpToDate)
+        assertTrue(UpdateCheck.release(data, current, true) == UpdateCheck.Result.Failed)
+        asset.put("name", "NOOP-android-debug-v13.0.0.apk")
+        assertTrue(UpdateCheck.release(data, current, true) == result)
+        asset.put("size", 0)
+        assertTrue(UpdateCheck.release(data, current, true) == UpdateCheck.Result.Failed)
+        asset.put("size", 20)
+        data.put("html_url", page + "/elsewhere")
+        assertTrue(UpdateCheck.release(data, current, true) == UpdateCheck.Result.Failed)
+        data.put("html_url", page).put("body", header.replace("560", "0"))
+        assertTrue(UpdateCheck.release(data, current, true) == UpdateCheck.Result.Failed)
+    }
+
 
     @Test
     fun newer() {

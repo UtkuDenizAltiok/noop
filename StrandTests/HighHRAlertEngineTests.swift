@@ -329,6 +329,29 @@ final class HighHRAlertMonitorTests: XCTestCase {
         XCTAssertEqual(hrWarnLog.count, 1)
     }
 
+    func testRejectedPacketCannotReviveAPausedWarning() {
+        let monitor = hrWarnMonitorFixture(enabled: true)
+        hrWarnFeedMonitor(monitor, 0...95, bpm: 120)
+        monitor.heartRateCleared()
+        let attempts = hrWarnBuzzAttempts
+        hrWarnFeedMonitor(monitor, 96...99, bpm: 0)
+        XCTAssertEqual(monitor.status, .waiting)
+        XCTAssertEqual(hrWarnBuzzAttempts, attempts)
+    }
+
+    func testChangingStrapsRequiresCoverageFromTheNewStrap() {
+        let monitor = hrWarnMonitorFixture(enabled: true)
+        hrWarnFeedMonitor(monitor, 0...95, bpm: 120)
+        let attempts = hrWarnBuzzAttempts
+        monitor.sourceChanged()
+        XCTAssertEqual(monitor.status, .waiting)
+        hrWarnFeedMonitor(monitor, 96...185, bpm: 120)
+        XCTAssertEqual(monitor.status, .measuring)
+        XCTAssertEqual(hrWarnBuzzAttempts, attempts)
+        hrWarnFeedMonitor(monitor, 186...186, bpm: 120)
+        XCTAssertEqual(hrWarnBuzzAttempts, attempts + 1)
+    }
+
     func testLosingTheHeartRatePausesIt() {
         let monitor = hrWarnMonitorFixture(enabled: true)
         hrWarnFeedMonitor(monitor, 0...95, bpm: 120)

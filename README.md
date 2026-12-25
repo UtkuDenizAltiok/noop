@@ -74,8 +74,9 @@ The regular and debug versions use separate app IDs. Uninstalling can erase your
 **iPhone.** This build shares the original NOOP bundle identifier. It can replace an existing NOOP app.
 Other apps can share it too. Back up your history before trying a different app. See the [iPhone guide](docs/IOS.md#install-sideload).
 The [optional AltStore source](https://raw.githubusercontent.com/UtkuDenizAltiok/noop/main/altstore-source.json) is specific to NOOP 13.
-The in-app update check still reads the original project's releases. Use the **[NOOP 13 release page](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)**
-to check for new testing builds on all platforms.
+Starting with iPhone 445, Mac 201 and Android 560, the in-app check reads the
+**[NOOP 13 release page](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)**.
+It checks your platform's build number even when the version stays at 13.0.0. Older builds need the direct link.
 
 **Windows.** This repository runs some developer tests on Windows. There is no Windows companion app in this release.
 

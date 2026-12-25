@@ -38,7 +38,7 @@ struct StepCalibrationSettings: View {
     @AppStorage(StepCalibration.enabledKey) private var enabled = true
     @Environment(\.scenePhase) private var scenePhase
     @State private var access = StepCalibration.phoneAccess
-    @AppStorage(StepCalibration.resultKey) private var resultData: Data?
+    @AppStorage(StepCalibration.bookKey) private var resultData: Data?
     @State private var running = false
     @State private var lastRunFound: Bool?
 
@@ -51,6 +51,7 @@ struct StepCalibrationSettings: View {
                     .foregroundStyle(StrandPalette.textPrimary)
             }
             .tint(StrandPalette.accent)
+            .onChangeCompat(of: enabled) { _ in Task { await intelligence.analyzeRecent() } }
             .onChangeCompat(of: scenePhase) { phase in
                 if phase == .active { access = StepCalibration.phoneAccess }
             }
@@ -70,7 +71,7 @@ struct StepCalibrationSettings: View {
     }
 
     private var statusText: String {
-        let result = resultData.flatMap { try? JSONDecoder().decode(StepCalibration.Result.self, from: $0) }
+        let result = StepCalibration.Book.read(resultData).entries[repo.deviceId]?.result
         switch StepCalibration.note(access: access, hasResult: result != nil,
                                     lastRunFound: lastRunFound) {
         case .learned:

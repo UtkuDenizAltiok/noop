@@ -146,9 +146,10 @@ struct WorkoutDetailView: View {
         // window stays "–" rather than a fabricated 0.
         var stepReadout: StepReadout? = nil
         if WorkoutCatalog.isOnFoot(row.sport) {
-            if let ticks = await repo.strapStepTicks(from: row.startTs, to: row.endTs) {
-                // Same per-user ticks-per-step calibration the daily total applies (#139), floor 0.5.
-                let scaled = Int((Double(ticks) / max(profile.stepTicksPerStep, 0.5)).rounded())
+            if let (owner, ticks) = await repo.strapStepTicks(from: row.startTs, to: row.endTs) {
+                // A historical workout may have come from the previous strap.
+                let scales = StepCalibration.scales(manual: profile.stepTicksPerStep)
+                let scaled = scales.count(ticks: [owner: ticks])
                 if scaled > 0 { stepReadout = StepReadout(count: scaled, fromStrap: true) }
             }
             if stepReadout == nil,
