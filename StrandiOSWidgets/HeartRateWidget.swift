@@ -27,13 +27,10 @@ struct HeartRateProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<HeartRateEntry>) -> Void) {
-        let entry = HeartRateEntry(date: Date(), snap: WidgetSnapshot.load())
-        // The app reloads timelines when the heart rate moves, so this is only the safety net for when
-        // it is not running. Fifteen minutes rather than the trace's one-minute bucket: a widget cannot
-        // outrun its publisher, and asking more often spends budget WidgetKit would decline anyway.
-        let next = Calendar.current.date(byAdding: .minute, value: 15, to: Date())
-            ?? Date().addingTimeInterval(900)
-        completion(Timeline(entries: [entry], policy: .after(next)))
+        let now = Date()
+        let snap = WidgetSnapshot.load()
+        let entries = (snap?.timelineDates(from: now) ?? [now]).map { HeartRateEntry(date: $0, snap: snap) }
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(900))))
     }
 }
 
@@ -110,7 +107,7 @@ struct HeartRateWidgetView: View {
     /// Age-checked, so an hours-old reading is not printed as current. Without this the prune above made
     /// the card incoherent: the trace emptied while the headline kept its confident number.
     private var shown: (bpm: Int?, stale: Bool) {
-        HrDisplay.resolve(bpm: entry.snap?.bpm, newestPointTs: series.last?.ts, now: entry.date)
+        entry.snap?.heartReading(at: entry.date) ?? (nil, false)
     }
     /// The palette's HR zone-5 token, which resolves to exactly the hexes the Android widget carries as
     /// a local mirror (#C84E1E / #E0662F) — so the two widgets are the same colour rather than two
@@ -175,7 +172,7 @@ struct HeartRateWidgetView: View {
             }
 
             Spacer(minLength: 0)
-            if let updated = entry.snap?.updated, updated != .distantPast {
+            if let updated = entry.snap?.heartSampleAt, shown.bpm != nil {
                 HStack {
                     Spacer()
                     Text("Updated \(updated, format: .dateTime.hour().minute())")
@@ -187,12 +184,15 @@ struct HeartRateWidgetView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
+        .accessibilityValue(heartTime)
     }
 
-    /// One spoken sentence rather than a run of loose numbers. The Android twin had to settle for
-    /// per-label descriptions because Glance cannot mark a Text decorative; SwiftUI can combine the
-    /// whole card, so it does. Staleness is not encoded in colour here at all, so nothing needs saying
-    /// about it.
+    /// VoiceOver reads the time printed on the card, including for a dimmed reading.
+    private var heartTime: Text {
+        guard let updated = entry.snap?.heartSampleAt, shown.bpm != nil else { return Text(verbatim: "") }
+        return Text("Updated \(updated, format: .dateTime.hour().minute())")
+    }
+
     private var accessibilityText: String {
         // String(localized:) rather than bare literals. The audit DOES scan `.accessibilityLabel(`, but
         // it matches a literal sitting immediately after the paren — and this is a computed property, so

@@ -241,6 +241,16 @@ final class AppModel: ObservableObject {
     /// Every screen should show THIS, not the raw per-beat value (which swings with HRV).
     @Published var bpm: Int?
     private var hrWindow: [(t: Date, v: Double)] = []
+    #if os(iOS)
+    private var widgetPulseClock = WidgetPulseClock()
+    let widgetPulse = PassthroughSubject<Int?, Never>()
+    /// Real frames can arrive even when the displayed median has not changed. The smoothing
+    /// window also covers other live sources and the R-R fallback.
+    var lastHeartSampleAt: Date? {
+        guard let last = hrWindow.last?.t else { return widgetPulseClock.receivedAt }
+        return max(last, widgetPulseClock.receivedAt ?? last)
+    }
+    #endif
     private var hrCancellables = Set<AnyCancellable>()
     /// Drives the READ spine off the registry's active device (#814 HIGH-1). A Devices-screen
     /// switch/remove/re-add calls `registry.setActive` DIRECTLY (not through `registerDevice`), so without
@@ -317,6 +327,9 @@ final class AppModel: ObservableObject {
         // The high heart rate warning (wired here, at process start, so it runs in the background with no screen).
         // Every readable reading from a worn strap, steady or not; the strap-log lines are its own, stamped here.
         live.onReadableHeartRate = { [weak self] bpm in
+            #if os(iOS)
+            if let self, self.widgetPulseClock.record(at: Date()) { self.widgetPulse.send(bpm) }
+            #endif
             guard let self, self.live.worn else { return }
             self.highHRAlert.ingest(bpm: bpm)
         }
@@ -1142,6 +1155,9 @@ final class AppModel: ObservableObject {
     /// re-arm , so steady-state smoothing is untouched. Fixes #46 (HR jumped to a stale ~100 on
     /// reopen, then "slowly came back down" as fresh low samples refilled the window).
     func resetSmoothing() {
+        #if os(iOS)
+        widgetPulseClock = WidgetPulseClock()
+        #endif
         hrWindow.removeAll()
         bpm = nil
     }

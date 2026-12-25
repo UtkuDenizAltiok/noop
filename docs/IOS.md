@@ -8,7 +8,9 @@
 2. On your iPhone, open the [NOOP 13 release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest) and download `NOOP-ios-unsigned-v13.0.0.ipa` from **Assets**.
 3. In AltStore, open **My Apps → +** and select the downloaded IPA. Keep the widget extension when asked. AltStore signs the app for your device.
 
-For updates, keep NOOP installed and use the same Apple ID. Back up first if switching from another build with the same app identifier.
+For updates, keep NOOP installed and use the same Apple ID. Open NOOP once after updating so the widgets can read a fresh snapshot.
+
+**Before trying another app, back up your NOOP history.** A different name or icon does not guarantee a separate installation. For example, [Aura's published feed](https://github.com/gdorgian/aura/blob/4424a73e7a97fb097b1fca25eda0554c53ca5a8e/sidestore-source.json) lists the same iPhone identifier as NOOP, `com.noopapp.noop`. If the signed identifiers match, one installation can replace the other. Data compatibility between apps is unverified.
 
 ### If AltStore's Error Log says "Install NOOP Failed"
 

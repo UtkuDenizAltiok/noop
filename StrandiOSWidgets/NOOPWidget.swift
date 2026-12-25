@@ -15,16 +15,19 @@ struct NOOPProvider: TimelineProvider {
 
     func getSnapshot(in context: Context, completion: @escaping (NOOPEntry) -> Void) {
         let fallback: WidgetSnapshot = context.isPreview ? .placeholder : .unavailable
-        completion(NOOPEntry(date: Date(), snapshot: WidgetSnapshot.load() ?? fallback))
+        let now = Date()
+        completion(NOOPEntry(date: now, snapshot: WidgetSnapshot.load()?.forDisplay(at: now) ?? fallback))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<NOOPEntry>) -> Void) {
         // Gallery previews use `placeholder(in:)` / getSnapshot's preview branch. A real timeline
         // with no shared snapshot must show missing data honestly, never plausible sample numbers.
         let snap = WidgetSnapshot.load() ?? .unavailable
-        // Refresh roughly every 15 minutes; the app also forces a reload when it publishes fresh data.
-        let next = Calendar.current.date(byAdding: .minute, value: 15, to: Date()) ?? Date().addingTimeInterval(900)
-        completion(Timeline(entries: [NOOPEntry(date: Date(), snapshot: snap)], policy: .after(next)))
+        let now = Date()
+        let entries = snap.timelineDates(from: now).map { date in
+            NOOPEntry(date: date, snapshot: snap.forDisplay(at: date))
+        }
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(900))))
     }
 }
 
@@ -235,10 +238,12 @@ struct NOOPWidgetView: View {
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(StrandPalette.textSecondary)
             Spacer()
-            Circle()
-                .fill(snap.bonded ? StrandPalette.statusPositive : StrandPalette.statusCritical)
-                .frame(width: 8, height: 8)
-                .accessibilityLabel(snap.bonded ? Text("Connected") : Text("Disconnected"))
+            if let connected = snap.connected {
+                Circle()
+                    .fill(connected ? StrandPalette.statusPositive : StrandPalette.statusCritical)
+                    .frame(width: 8, height: 8)
+                    .accessibilityLabel(connected ? Text("Connected") : Text("Disconnected"))
+            }
         }
     }
 

@@ -72,6 +72,7 @@ Back up your data before switching apps. Keep your existing installation when up
 The regular and debug versions use separate app IDs. Uninstalling can erase your local history.
 
 **iPhone.** This build shares the original NOOP bundle identifier. It can replace an existing NOOP app.
+Other apps can share it too. Back up your history before trying a different app. See the [iPhone guide](docs/IOS.md#install-sideload).
 The [optional AltStore source](https://raw.githubusercontent.com/UtkuDenizAltiok/noop/main/altstore-source.json) is specific to NOOP 13.
 The in-app update check still reads the original project's releases. Use the **[NOOP 13 release page](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)**
 to check for new testing builds on all platforms.

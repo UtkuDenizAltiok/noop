@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import Combine
 import StrandDesign
 import UserNotifications
 
@@ -301,7 +302,8 @@ struct StrandiOSApp: App {
                 // `HRPublishThrottle` (60 s, mirroring Android's PushGate HR cadence). `publishLive` then
                 // updates the saved live fields without re-reading the full Rest series, while the throttle
                 // still bounds the App-Group writes + WidgetKit timeline reloads.
-                .onReceive(model.$bpm.dropFirst()) { _ in
+                // Identical readings still enter the trace. Both paths share the existing budget.
+                .onReceive(model.$bpm.dropFirst().merge(with: model.widgetPulse)) { _ in
                     guard scenePhase == .active else { return }
                     guard WidgetSnapshot.HRPublishThrottle.admit() else { return }
                     Task { await WidgetSnapshot.publishLive(from: model) }

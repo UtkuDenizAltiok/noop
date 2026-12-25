@@ -70,7 +70,7 @@ public enum HrTrace {
     /// Drop anything older than the window, then anything beyond the cap (oldest first).
     public static func prune(_ series: [HrPoint], nowSec: Int64) -> [HrPoint] {
         let floor = nowSec - windowSec
-        let kept = series.filter { $0.ts >= floor }.sorted { $0.ts < $1.ts }
+        let kept = series.filter { $0.ts >= floor && $0.ts <= nowSec }.sorted { $0.ts < $1.ts }
         guard kept.count > maxPoints else { return kept }
         return Array(kept.suffix(maxPoints))
     }
@@ -185,9 +185,8 @@ public enum HrTrace {
 /// carries the last reading indefinitely, so without an age rule a widget renders an hours-old number as
 /// though it were current.
 ///
-/// Anchored to the newest TRACE POINT rather than to the snapshot's `updated`, which is the closer twin
-/// of Android reading its own `hrAt`. A publish happens for battery or score changes too, so `updated`
-/// refreshes without a new reading and would make a stale heart look fresh.
+/// New snapshots use the exact receipt time. The bucket-based overload preserves the contract
+/// for callers that only have a trace. A battery update says nothing about pulse age.
 public enum HrDisplay {
     /// Past this without a newer reading the number is DIMMED: still shown, no longer claimed as live.
     public static let liveWindow: TimeInterval = 2 * 60
@@ -201,8 +200,12 @@ public enum HrDisplay {
         // No trace yet is the FIRST reading, not an old one: a widget added this minute has a bpm and an
         // empty series, and dropping the number there would blank a widget that just started working.
         guard let newestPointTs else { return (bpm, false) }
-        let age = now.timeIntervalSince1970 - TimeInterval(newestPointTs)
-        if age > staleCap { return (nil, false) }
+        return resolve(bpm: bpm, measuredAt: Date(timeIntervalSince1970: Double(newestPointTs)), now: now)
+    }
+
+    static func resolve(bpm: Int?, measuredAt: Date, now: Date) -> (bpm: Int?, stale: Bool) {
+        let age = now.timeIntervalSince(measuredAt)
+        guard let bpm, bpm > 0, (0...staleCap).contains(age) else { return (nil, false) }
         return (bpm, age > liveWindow)
     }
 }

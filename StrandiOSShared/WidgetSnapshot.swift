@@ -1,5 +1,21 @@
 import Foundation
 
+/// A steady pulse can arrive without changing the app's median. Track each receipt and offer at
+/// most one steady update per minute, with no background timer or observation of UI state.
+struct WidgetPulseClock {
+    private(set) var receivedAt: Date?
+    private var lastOffer: Date?
+
+    mutating func record(at now: Date) -> Bool {
+        receivedAt = now
+        if let lastOffer, (0..<Double(HrTrace.bucketSec)).contains(now.timeIntervalSince(lastOffer)) {
+            return false
+        }
+        lastOffer = now
+        return true
+    }
+}
+
 /// Small, Codable glance snapshot shared between the iOS app and its widget/Live-Activity extension
 /// via an App Group. The app writes it; the widget reads it. Keeping it tiny avoids any cross-process
 /// database access — the widget never opens SQLite.
@@ -40,6 +56,13 @@ public struct WidgetSnapshot: Codable, Equatable {
     /// so the widget cannot show yesterday's afternoon under today's date while waiting for the first
     /// scorable hour after midnight.
     public var stressDay: Int?
+
+    // Absent on older installations. A snapshot write can happen for reasons unrelated to any of these.
+    public var scoreDay: String?
+    public var heartSampleAt: Date?
+    public var connected: Bool?
+    /// A trace-only write does not renew the timeline already on screen.
+    var timelineRequestedAt: Date?
 
     public init(recovery: Int?, bpm: Int?, batteryPct: Int?, bonded: Bool, updated: Date,
                 effort: Int? = nil, rest: Int? = nil, hrv: Int? = nil, restingHr: Int? = nil,
@@ -180,13 +203,106 @@ public struct WidgetSnapshot: Codable, Equatable {
     /// costs the caller nothing and removes a full JSON decode from every publish.
     public func save(previousSeries: [HrPoint]) {
         guard let defaults = UserDefaults(suiteName: WidgetSnapshot.suiteName) else { return }
-        var toStore = self
-        let previous = previousSeries
-        let nowSec = Int64(updated.timeIntervalSince1970)
-        toStore.hrSeries = bpm.map { HrTrace.append(previous, ts: nowSec, bpm: $0, nowSec: nowSec) }
-            ?? HrTrace.prune(previous, nowSec: nowSec)
+        let toStore = recordingTrace(previousSeries)
         guard let data = try? JSONEncoder().encode(toStore) else { return }
         defaults.set(data, forKey: WidgetSnapshot.storageKey)
+    }
+
+    /// Saving a score or battery change must never manufacture a heart reading at the time of the save.
+    func recordingTrace(_ previous: [HrPoint]) -> Self {
+        var result = self
+        let nowSec = Int64(updated.timeIntervalSince1970)
+        if let bpm, let measured = heartSampleAt, measured <= updated,
+           measured.timeIntervalSince1970 > 0, updated.timeIntervalSince(measured) <= Double(HrTrace.windowSec) {
+            result.hrSeries = HrTrace.append(previous, ts: Int64(measured.timeIntervalSince1970),
+                                             bpm: bpm, nowSec: nowSec)
+        } else {
+            result.hrSeries = HrTrace.prune(previous, nowSec: nowSec)
+        }
+        return result
+    }
+
+    /// The graph is bucketed by minute and pruned after three hours. Neither event changes the
+    /// receipt time of the actual pulse, including when the very last point drops out of the graph.
+    func heartReading(at date: Date) -> (bpm: Int?, stale: Bool) {
+        guard let measured = heartSampleAt, measured <= updated, updated <= date,
+              measured.timeIntervalSince1970 > 0 else { return (nil, false) }
+        return HrDisplay.resolve(bpm: bpm, measuredAt: measured, now: date)
+    }
+
+    func hasNewHeartPoint(after previous: Self?) -> Bool {
+        guard let measured = heartSampleAt, measured <= updated, measured.timeIntervalSince1970 > 0,
+              updated.timeIntervalSince(measured) <= Double(HrTrace.windowSec) else { return false }
+        return Self.traceNeedsPoint(previous: previous, bpm: bpm, now: measured)
+    }
+
+    /// Match Repository.logicalDay exactly, even on a daylight-saving transition. A new banked
+    /// night can select the civil day before the four-hour boundary. Only the publisher knows that
+    /// exception, so a stored score must belong to one of these two keys.
+    private static let rollover: TimeInterval = 4 * 3_600
+
+    private static func key(_ date: Date, calendar: Calendar) -> String {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let c = gregorian.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    private func scoreExpiry(at date: Date, calendar: Calendar) -> Date? {
+        guard let scoreDay, updated <= date else { return nil }
+        let anchor = scoreDay == Self.key(date, calendar: calendar) ? date : date.addingTimeInterval(-Self.rollover)
+        guard scoreDay == Self.key(anchor, calendar: calendar),
+              let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: anchor)) else { return nil }
+        return tomorrow.addingTimeInterval(Self.rollover)
+    }
+
+    /// Compact faces have no room to explain a carry. Leave old fields empty. The dated history
+    /// remains available in the app. A paired strap alone cannot establish that it is connected.
+    func forDisplay(at date: Date, calendar: Calendar = .current) -> Self {
+        var result = self
+        if scoreExpiry(at: date, calendar: calendar) == nil {
+            result.recovery = nil
+            result.effort = nil
+            result.effortDisplay = nil
+            result.rest = nil
+            result.hrv = nil
+            result.restingHr = nil
+        }
+        let reading = heartReading(at: date)
+        result.bpm = reading.stale ? nil : reading.bpm
+        if updated > date || date.timeIntervalSince(updated) > HrDisplay.staleCap {
+            result.connected = nil
+        }
+        return result
+    }
+
+    private static let timelineSpacing: TimeInterval = 5 * 60
+
+    /// WidgetKit can use a future entry even if the app stays closed. Space entries at least five
+    /// minutes apart and keep the existing refresh budget. The system controls actual display times.
+    func timelineDates(from now: Date, calendar: Calendar = .current) -> [Date] {
+        var dates: [Date] = []
+        if let measured = heartSampleAt, heartReading(at: now).bpm != nil {
+            dates.append(measured.addingTimeInterval(HrDisplay.liveWindow + 1))
+            dates.append(measured.addingTimeInterval(HrDisplay.staleCap + 1))
+        }
+        if let last = hrSeries?.last, last.ts <= Int64(now.timeIntervalSince1970) {
+            dates.append(Date(timeIntervalSince1970: Double(last.ts) + Double(HrTrace.windowSec) + 1))
+        }
+        if connected != nil, updated <= now { dates.append(updated.addingTimeInterval(HrDisplay.staleCap + 1)) }
+        if let dayEnd = scoreExpiry(at: now, calendar: calendar) { dates.append(dayEnd) }
+        var entries = [now]
+        for date in dates.sorted() where date > now {
+            let last = entries[entries.count - 1]
+            if date.timeIntervalSince(last) >= Self.timelineSpacing {
+                entries.append(date)
+            } else if entries.count == 1 {
+                entries.append(now.addingTimeInterval(Self.timelineSpacing))
+            } else {
+                entries[entries.count - 1] = max(last, date)
+            }
+        }
+        return entries
     }
 
     /// Does the TRACE need a point, even though nothing the header renders has changed?
@@ -213,7 +329,21 @@ public struct WidgetSnapshot: Codable, Equatable {
     /// identical timeline. nil means the app has never published, so the first snapshot always writes.
     static func renderedContentChanged(from previous: WidgetSnapshot?, to next: WidgetSnapshot) -> Bool {
         guard let previous else { return true }
-        return previous.recovery != next.recovery
+        // The value can match across days, or after the last visible pulse expired.
+        let was = previous.heartReading(at: next.updated)
+        let current = next.heartReading(at: next.updated)
+        let pulseReturned = (was.bpm == nil || was.stale) && current.bpm != nil && !current.stale
+        // The minute-by-minute graph can advance on disk without affecting the entries the system
+        // has already scheduled. Renew those entries only for a genuinely newer, still-live pulse.
+        let renewSteadyPulse = current.bpm != nil && !current.stale
+            && (next.heartSampleAt ?? .distantPast) > (previous.heartSampleAt ?? .distantPast)
+            && next.updated.timeIntervalSince(previous.timelineRequestedAt ?? previous.updated) >= timelineSpacing
+        let connectionReturned = next.connected != nil
+            && next.updated.timeIntervalSince(previous.updated) > HrDisplay.staleCap
+        return previous.updated > next.updated || pulseReturned || renewSteadyPulse || connectionReturned
+            || previous.scoreDay != next.scoreDay
+            || previous.connected != next.connected
+            || previous.recovery != next.recovery
             || previous.bpm != next.bpm
             || previous.batteryPct != next.batteryPct
             || previous.bonded != next.bonded
@@ -231,13 +361,13 @@ public struct WidgetSnapshot: Codable, Equatable {
             || previous.stressDay != next.stressDay
     }
 
-    /// A live-only update may reuse score fields only within the same local calendar day. At rollover,
-    /// the full publisher must resolve `Repository.widgetAnchor` again so yesterday's Charge/Rest cannot
-    /// be carried forward indefinitely by a stream of HR updates. Calendar is injectable for deterministic
-    /// tests; production uses the user's current calendar and time zone.
+    /// The local and logical days roll separately. Either boundary requires a fresh row selection.
     static func liveUpdateRequiresFullBuild(previous: WidgetSnapshot?, now: Date,
                                             calendar: Calendar = .current) -> Bool {
         guard let previous else { return true }
-        return !calendar.isDate(previous.updated, inSameDayAs: now)
+        return previous.updated > now
+            || !calendar.isDate(previous.updated, inSameDayAs: now)
+            || !calendar.isDate(previous.updated.addingTimeInterval(-rollover),
+                                inSameDayAs: now.addingTimeInterval(-rollover))
     }
 }

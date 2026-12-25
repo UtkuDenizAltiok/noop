@@ -27,44 +27,24 @@ extension WidgetSnapshot {
     /// ask WidgetKit to refresh. Called when the app becomes active and after a Health sync.
     ///
     /// `async` because the Rest score (#446) lives in a computed metric series, not a `DailyMetric`
-    /// column, so it needs an `exploreSeries` read. The sole caller already runs inside a `Task`, so it
-    /// just gains an `await`. Charge / Effort / HRV / Resting HR all read synchronously off the SAME
+    /// column, so it needs an `exploreSeries` read. Charge / Effort / HRV / Resting HR all read synchronously off the SAME
     /// anchor day, so the richer fields and the headline never disagree about which day they describe.
     ///
-    /// #911: the anchor is resolved the way Today resolves it (the current LOGICAL local day, `Date()`
-    /// read here so the day rolls live as the extension republishes), NOT "the most recent day with any
-    /// recovery score". The old anchor drifted around the day rollover: the new logical day exists but
-    /// isn't scored yet, so `days.last(where: recovery != nil)` still pointed at yesterday's scored row
-    /// and the widget showed the older day while Today had already moved on. We now anchor on today's
-    /// row and, only when today isn't scored yet, carry over the last STRICTLY-PRIOR scored day for the
-    /// recovery-derived fields (the same carry-over Today does), so the widget never blanks right after
-    /// the rollover yet always describes today.
+    /// Today can label older values with their dates. The compact widgets have no date beside
+    /// individual scores, so only use the selected row. A missing Charge cannot hide this day's Effort.
     @MainActor
     static func publish(from model: AppModel) async {
         await refreshWidgetPresence()
-        let days = model.repo.days
         let now = Date()
-        // The recovery-derived anchor: today's row when it's scored, else the freshest STRICTLY-PRIOR
-        // scored day carried over. Resolved through the SHARED `Repository.widgetAnchor`, the ONE selector
-        // the watch snapshot and the iOS Live Activity now also use, so all four surfaces describe the same
-        // day (the #911 fix; see `Repository.widgetAnchor` for the rollover-drift rationale, the #304
-        // pre-04:00 carve-out and the #547 future-day guard it folds in). The `$0.day < carriedKey` bound
-        // inside the helper (matching `TodayView.selectedDayKey`) means a stale scored row can never
-        // re-surface AS today.
-        let day = Repository.widgetAnchor(days: days, now: now)
-        // Rest (sleep_performance) for that same anchor day. exploreSeries merges imported + on-device,
-        // exactly like the Today Rest tile. The tail fallback (restSeries.last) is ONLY valid when the
-        // anchor day IS the local today: early in a fresh day today's Rest row may not exist yet, so we
-        // borrow the latest value. For an anchor that is NOT today, borrowing the tail would surface a
-        // DIFFERENT day's Rest as this day's (the cross-day bug), so we leave it nil. Mirrors TodayView's
-        // `restByDay[selectedDayKey] ?? (selectedDayOffset == 0 ? restSeries.last?.value : nil)` and the
-        // matching guard in WatchSessionBridge.
+        let sequence = model.repo.refreshSeq
+        let device = model.deviceRegistry?.activeDeviceId
+        let logicalKey = Repository.logicalDayKey(now)
+        let day = Repository.resolveToday(days: model.repo.days, logicalKey: logicalKey,
+                                          localKey: Repository.localDayKey(now))
         var restScore: Double?
         if let day {
             let restSeries = await model.repo.exploreSeries(key: "sleep_performance", source: "my-whoop")
-            let restByDay = Dictionary(restSeries.map { ($0.day, $0.value) }, uniquingKeysWith: { _, last in last })
-            let anchorIsToday = day.day == Repository.localDayKey(now)
-            restScore = restByDay[day.day] ?? (anchorIsToday ? restSeries.last?.value : nil)
+            restScore = restSeries.last { $0.day == day.day }?.value
         }
         // #313: honour the user's Effort scale at publish time. The widget extension cannot read the
         // app's plain `@AppStorage(UnitPrefs.effortScaleKey)` (it is not in the App Group), so we
@@ -98,7 +78,9 @@ extension WidgetSnapshot {
         // would decode the App Group blob twice on any publish that could not score, and this file
         // already went to the trouble of removing one such decode from the live path.
         let storedStress: WidgetSnapshot? = stress == nil ? load() : nil
-        let snap = WidgetSnapshot(
+        // A separate refresh can finish while the database reads suspend. Its results win.
+        guard sequence == model.repo.refreshSeq, device == model.deviceRegistry?.activeDeviceId else { return }
+        var snap = WidgetSnapshot(
             recovery: day?.recovery.map { Int($0.rounded()) },
             bpm: model.bpm ?? model.live.heartRate,
             batteryPct: activeBatteryPct(from: model),
@@ -116,6 +98,9 @@ extension WidgetSnapshot {
             stressSeries: stressPoints ?? storedStress?.stressSeries,
             stressDay: stress?.day ?? storedStress?.stressDay
         )
+        snap.scoreDay = day?.day ?? logicalKey
+        snap.heartSampleAt = model.lastHeartSampleAt
+        snap.connected = model.live.connected
         saveAndReloadIfChanged(snap)
     }
 
@@ -123,13 +108,14 @@ extension WidgetSnapshot {
     /// series. HR is admitted once a minute and battery arrives about every eight minutes; routing those
     /// hooks through the full `publish` path used to query up to 4,000 days of Rest history every time even
     /// though none of the score fields could have changed. Reusing the last full snapshot keeps every score
-    /// byte-identical and changes only the three live fields. A cold start with no snapshot falls back to a
+    /// byte-identical and changes only the live fields. A cold start with no snapshot falls back to a
     /// full build so this fast path can never publish an incomplete first glance. The first live update
     /// after a local-day rollover also takes the full path so the score anchor advances with Today.
     @MainActor
     static func publishLive(from model: AppModel) async {
         let now = Date()
-        guard var snap = load(), !liveUpdateRequiresFullBuild(previous: snap, now: now) else {
+        guard var snap = load(), snap.scoreDay != nil,
+              !liveUpdateRequiresFullBuild(previous: snap, now: now) else {
             await publish(from: model)
             return
         }
@@ -140,19 +126,24 @@ extension WidgetSnapshot {
         snap.bpm = model.bpm ?? model.live.heartRate
         snap.batteryPct = Self.activeBatteryPct(from: model)
         snap.bonded = model.live.bonded
+        snap.connected = model.live.connected
+        snap.heartSampleAt = model.lastHeartSampleAt
         snap.updated = now
         saveAndReloadIfChanged(snap, previous: previous)
     }
 
     /// Persist and ask WidgetKit for a new timeline only when a rendered field changed. The snapshot's
-    /// timestamp is metadata only (no widget family displays it), so an otherwise-identical publish is a
+    /// write time alone does not date a reading. An otherwise-identical publish is a
     /// true no-op rather than an App-Group write plus an extension reload.
     /// `previous` lets the live fast path pass the snapshot it already loaded (it runs on the main actor,
     /// so that value is still current); the full publish path omits it and this loads once for the dedup.
     @MainActor
     private static func saveAndReloadIfChanged(_ snap: WidgetSnapshot, previous: WidgetSnapshot? = nil) {
         let previous = previous ?? load()
+        var snap = snap
+        snap.timelineRequestedAt = previous?.timelineRequestedAt
         if renderedContentChanged(from: previous, to: snap) {
+            snap.timelineRequestedAt = snap.updated
             snap.save(previousSeries: previous?.hrSeries ?? [])
             WidgetCenter.shared.reloadAllTimelines()
             // Android skips the update entirely when no widget is placed; WidgetKit offers no
@@ -164,7 +155,7 @@ extension WidgetSnapshot {
             } else {
                 WidgetTelemetry.noteNoWidget()
             }
-        } else if WidgetSnapshot.traceNeedsPoint(previous: previous, bpm: snap.bpm, now: snap.updated) {
+        } else if snap.hasNewHeartPoint(after: previous) {
             // A steady heart changes nothing the header renders, so the branch above declines — but the
             // TRACE still wants this minute's point, or it stops advancing at rest and prunes to empty
             // (#1957). Persist without a reload: the point is for the next timeline WidgetKit builds,
@@ -220,7 +211,7 @@ extension WidgetSnapshot {
         /// True (and stamps `now`) when at least `interval` has elapsed since the last HR-driven publish;
         /// false to skip this HR change. The first call always admits (`.distantPast`).
         static func admit(now: Date = Date()) -> Bool {
-            guard now.timeIntervalSince(lastPublishedAt) >= interval else {
+            guard now < lastPublishedAt || now.timeIntervalSince(lastPublishedAt) >= interval else {
                 WidgetTelemetry.noteGated(now: now)
                 return false
             }
