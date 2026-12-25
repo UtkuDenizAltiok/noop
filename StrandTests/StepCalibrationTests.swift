@@ -1,4 +1,6 @@
 import XCTest
+import WhoopProtocol
+import StrandAnalytics
 @testable import Strand
 
 /// Pins the iPhone step calibration's rules (`StepCalibration`): only windows where both the phone and the strap
@@ -8,6 +10,59 @@ final class StepCalibrationTests: XCTestCase {
 
     private func calPair(_ phone: Int, _ ticks: Int, _ i: Int = 0) -> StepCalibration.Pair {
         StepCalibration.Pair(start: 1_800_000_000 + i * 900, phoneSteps: phone, strapTicks: ticks)
+    }
+
+    private func walk(start: Int) -> [StepSample] {
+        (0...900).map { second in
+            let counter = (65_500 + 1000 * second / 900) % 65_536
+            return StepSample(ts: start + second, counter: counter, activityClass: 1)
+        }
+    }
+
+    func testRequireEverySecondForCalibrationButKeepOrdinarySteps() {
+        let start = 1_800_000_000
+        let full = walk(start: start)
+        let missingMiddle = Array(full.prefix(216) + full.suffix(217))
+        XCTAssertEqual(StepCalibration.pairedTicks(full, start: start), 1000)
+        for partial in [Array(full.prefix(451)), Array(full.suffix(451)), missingMiddle] {
+            XCTAssertNotNil(StepsCounter.stepsInWindow(partial))
+            XCTAssertNil(StepCalibration.pairedTicks(partial, start: start))
+        }
+        // A single missing second can hide a change in activity, even if a counter delta survives.
+        var late = full
+        let absent = late.remove(at: 450)
+        XCTAssertNil(StepCalibration.pairedTicks(late, start: start))
+        late.insert(absent, at: 450)
+        XCTAssertEqual(StepCalibration.pairedTicks(late, start: start), 1000)
+    }
+
+    func testCountingRowsOrCheckingOnlyTheEndsCannotEstablishCoverage() {
+        let start = 1_800_000_000
+        var rows = walk(start: start)
+        XCTAssertNil(StepCalibration.pairedTicks(rows, start: start + 1))
+        rows[500] = rows[499]
+        XCTAssertNil(StepCalibration.pairedTicks(rows, start: start))
+        XCTAssertNil(StepCalibration.pairedTicks([], start: start))
+    }
+
+    func testRepeatedPartialWalksCannotReplaceTheDivisor() {
+        let full = walk(start: 0)
+        let partial = Array(full.prefix(451))
+        let previous = StepsCounter.stepsInWindow(partial)
+        XCTAssertEqual(previous, 500)
+        let misleading = (0..<8).map { calPair(800, previous ?? 0, $0) }
+        XCTAssertEqual(StepCalibration.calibrate(misleading, now: 0)?.ticksPerStep, 0.63)
+        for complete in 0...8 {
+            let pairs: [StepCalibration.Pair] = (0..<8).compactMap { i in
+                let start = 1_800_000_000 + i * 900
+                let stream = walk(start: start)
+                let rows = i < complete ? stream : Array(stream.prefix(451))
+                guard let ticks = StepCalibration.pairedTicks(rows, start: start) else { return nil }
+                return calPair(800, ticks, i)
+            }
+            XCTAssertEqual(pairs.count, complete)
+            XCTAssertEqual(StepCalibration.calibrate(pairs, now: 0)?.ticksPerStep, complete == 8 ? 1.25 : nil)
+        }
     }
 
     func testTheMedianOfWalkingWindowsBecomesTheDivisor() {

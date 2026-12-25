@@ -1,6 +1,7 @@
 import Foundation
 import StrandAnalytics
 import WhoopStore
+import WhoopProtocol
 #if os(iOS)
 import CoreMotion
 #endif
@@ -80,6 +81,16 @@ enum StepCalibration {
     /// Freeze the active strap's progress once per run. Later samples may arrive during the phone queries.
     static func windowStarts(hour: Int, syncedThrough: Int) -> [Int] {
         stride(from: hour, to: hour + 3600, by: windowSeconds).filter { $0 + windowSeconds <= syncedThrough }
+    }
+
+    /// Learning needs matched time on both sides. A later sync timestamp says nothing about holes
+    /// inside the walk. The active strap query returns 1 Hz counters in ascending order, including
+    /// both ends. For 900 seconds of differences we need 901 consecutive counter readings.
+    /// A sparse interval can still contribute ordinary daily steps. Never use it to set the scale.
+    static func pairedTicks(_ samples: [StepSample], start: Int) -> Int? {
+        guard start <= Int.max - windowSeconds, samples.count == windowSeconds + 1,
+              samples.enumerated().allSatisfy({ index, row in row.ts == start + index }) else { return nil }
+        return StepsCounter.stepsInWindow(samples)
     }
 
     /// The last stored result, if any.
@@ -180,7 +191,7 @@ enum StepCalibration {
                       phone >= minPhoneSteps else { continue }
                 guard let samples = try? await store.stepSamples(deviceId: id, from: start, to: end, limit: 200_000)
                 else { return nil }
-                guard let ticks = StepsCounter.stepsInWindow(samples) else { continue }
+                guard let ticks = pairedTicks(samples, start: start) else { continue }
                 pairs.append(Pair(start: start, phoneSteps: phone, strapTicks: ticks))
             }
         }
