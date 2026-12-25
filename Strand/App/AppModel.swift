@@ -1591,8 +1591,8 @@ final class AppModel: ObservableObject {
     ///
     /// Gated on the ALARM being enabled (its sole caller `applySmartAlarm()` already enforces that) plus
     /// notification permission — NOT the wrist-alerts master (#34): a wake backup must not depend on the
-    /// unrelated HR/strain-alerts switch. When permission is undetermined the user is prompted here (they
-    /// just enabled the alarm) and scheduled on grant, so the FIRST night is covered. Always removes the
+    /// unrelated HR/strain-alerts switch. Only an explicit alarm edit can request permission. An automatic
+    /// re-arm uses an existing grant without prompting on foreground or reconnect. Always removes the
     /// prior set first, so a re-arm replaces rather than stacks. `weekdays` empty = every day (single daily
     /// trigger); a non-empty set fans out to one weekday-pinned trigger per selected day. No-op on macOS.
     /// `log` (optional): strap-log sink for the not-authorized bail (#401 close-out) — a silent no-op left a
@@ -1606,6 +1606,7 @@ final class AppModel: ObservableObject {
     /// Android's `SmartAlarmScheduler.arm` which reads `SmartAlarmStore.targetOverrides` per weekday.
     static func scheduleSmartAlarmBackupNotification(minutes: Int, weekdays: Set<Int>,
                                                      overrides: [Int: Int] = [:],
+                                                     allowNotificationPrompt: Bool,
                                                      log: ((String) -> Void)? = nil) {
         #if os(iOS)
         let center = UNUserNotificationCenter.current()
@@ -1673,7 +1674,7 @@ final class AppModel: ObservableObject {
             switch settings.authorizationStatus {
             case .authorized:
                 addRequests()
-            case .notDetermined:
+            case .notDetermined where allowNotificationPrompt:
                 // The user just enabled the alarm but was never asked for notification permission (nothing
                 // else prompted — wrist alerts, which used to, may be off). Ask now, then schedule on grant
                 // so the FIRST night is covered rather than only after some later re-arm.
@@ -1732,7 +1733,7 @@ final class AppModel: ObservableObject {
             enabled: behavior.batteryAlerts)
     }
 
-    func applySmartAlarm() {
+    func applySmartAlarm(allowNotificationPrompt: Bool = false) {
         let overrides = WindDownNudge.perDayWakeOverrides
         guard behavior.smartAlarmEnabled else {
             ble.disableStrapAlarm()
@@ -1755,6 +1756,7 @@ final class AppModel: ObservableObject {
         Self.scheduleSmartAlarmBackupNotification(minutes: behavior.smartAlarmMinutes,
                                                   weekdays: behavior.smartAlarmWeekdays,
                                                   overrides: overrides,
+                                                  allowNotificationPrompt: allowNotificationPrompt,
                                                   log: { [weak self] line in
                                                       Task { @MainActor in self?.live.append(log: line) }
                                                   })

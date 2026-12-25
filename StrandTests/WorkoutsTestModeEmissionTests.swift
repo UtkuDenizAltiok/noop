@@ -22,6 +22,13 @@ final class WorkoutsTestModeEmissionTests: XCTestCase {
         super.tearDown()
     }
 
+    private func makeRecorder() -> GpsWorkoutRecorder {
+        let name = "noop.workouts.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        return GpsWorkoutRecorder(routeDefaults: defaults) { _ in WorkoutLocationSpy() }
+    }
+
     // Two well-separated, high-accuracy fixes a few seconds apart: the TrackFilter accepts both, so `ingest`
     // reaches the GPS-fix emit branch (two accepted points → a non-zero distance).
     private func fixes() -> [CLLocation] {
@@ -37,22 +44,27 @@ final class WorkoutsTestModeEmissionTests: XCTestCase {
     func testModeOffEmitsZeroWorkoutsLines() {
         XCTAssertFalse(TestCentre.active(.workouts))
         var captured: [String] = []
-        let rec = GpsWorkoutRecorder()
+        let rec = makeRecorder()
         rec.workoutsLog = { captured.append($0) }
         rec.start(startMs: Int64(Date().timeIntervalSince1970 * 1000))
-        rec.locationManager(CLLocationManager(), didUpdateLocations: fixes())
+        defer { rec.stop() }
+        rec.receive(fixes())
+        XCTAssertEqual(rec.pointCount, 2)
+        XCTAssertGreaterThan(rec.distanceM, 0)
         XCTAssertTrue(captured.isEmpty, "mode OFF must emit zero .workouts lines, got \(captured)")
-        rec.stop()
     }
 
     func testModeOnEmitsAGpsFixLine() {
         TestCentre.activate(.workouts)
         defer { TestCentre.deactivate(.workouts) }
         var captured: [String] = []
-        let rec = GpsWorkoutRecorder()
+        let rec = makeRecorder()
         rec.workoutsLog = { captured.append($0) }
         rec.start(startMs: Int64(Date().timeIntervalSince1970 * 1000))
-        rec.locationManager(CLLocationManager(), didUpdateLocations: fixes())
+        defer { rec.stop() }
+        rec.receive(fixes())
+        XCTAssertEqual(rec.pointCount, 2)
+        XCTAssertGreaterThan(rec.distanceM, 0)
         XCTAssertFalse(captured.isEmpty, "mode ON must emit a GPS-fix line")
         XCTAssertTrue(captured.last?.hasPrefix("gps rawFixes=") ?? false, captured.last ?? "nil")
     }

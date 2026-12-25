@@ -454,6 +454,17 @@ enum RouteStore {
 
 // MARK: - GpsWorkoutRecorder (CoreLocation wrapper)
 
+/// Only the operations used by a workout. Tests supply a local recorder with no system services.
+@MainActor
+protocol WorkoutLocationClient: AnyObject {
+    var authorizationStatus: CLAuthorizationStatus { get }
+    func requestWhenInUseAuthorization()
+    func startUpdatingLocation()
+    func stopUpdatingLocation()
+}
+
+extension CLLocationManager: WorkoutLocationClient {}
+
 /// Records the route of an in-flight GPS workout from CoreLocation. Thin and fail-safe: requests
 /// When-In-Use authorization, streams fixes through `TrackFilter`, and accumulates the route + live
 /// distance/pace. The owning `AppModel` starts it when a distance-type sport is begun and reads the final
@@ -483,7 +494,9 @@ final class GpsWorkoutRecorder: NSObject, ObservableObject {
     /// Number of accepted route points so far (lets the UI distinguish "recording, no fix yet" from "off").
     @Published private(set) var pointCount = 0
 
-    private let manager = CLLocationManager()
+    private let makeClient: (CLLocationManagerDelegate) -> WorkoutLocationClient
+    private var manager: WorkoutLocationClient?
+    private let routeDefaults: UserDefaults
     private var filter = TrackFilter()
     private var track: [RouteMath.LatLng] = []
     private var routePoints: [WorkoutRoutePoint] = []
@@ -492,6 +505,7 @@ final class GpsWorkoutRecorder: NSObject, ObservableObject {
     /// The last banked point a `restore` adopted, until the first fix after it has been judged against it.
     private var restoredSeam: WorkoutRoutePoint?
     private var startMs: Int64 = 0
+    private var earliestFixMs: Int64 = 0
     private var pausedAtMs: Int64?
     private var pausedDurationMs: Int64 = 0
 
@@ -503,9 +517,19 @@ final class GpsWorkoutRecorder: NSObject, ObservableObject {
     var workoutsLog: ((String) -> Void)?
     private var rawFixCount = 0
 
-    override init() {
+    override convenience init() {
+        self.init(routeDefaults: .standard, makeClient: Self.systemClient)
+    }
+
+    init(routeDefaults: UserDefaults, makeClient: @escaping (CLLocationManagerDelegate) -> WorkoutLocationClient) {
+        self.routeDefaults = routeDefaults
+        self.makeClient = makeClient
         super.init()
-        manager.delegate = self
+    }
+
+    private static func systemClient(delegate: CLLocationManagerDelegate) -> WorkoutLocationClient {
+        let manager = CLLocationManager()
+        manager.delegate = delegate
         manager.desiredAccuracy = kCLLocationAccuracyBest
         // ~5 m between callbacks; TrackFilter still gates on accuracy + speed. Matches the cadence intent
         // of Android's 2 s / 0 m platform request (let the filter, not the platform, do the gating).
@@ -518,65 +542,54 @@ final class GpsWorkoutRecorder: NSObject, ObservableObject {
         manager.pausesLocationUpdatesAutomatically = false
         manager.activityType = .fitness
         #endif
+        return manager
     }
 
-    /// Begin recording a fresh route for a workout started at `startMs` (unix milliseconds). Requests
-    /// When-In-Use if not yet decided; fails safe (records nothing) if denied / restricted / unavailable.
-    /// A re-arm resets the track. Returns immediately — fixes arrive asynchronously via the delegate.
+    /// Only Start and Resume can ask for location. A denied request leaves heart rate and effort intact.
     func start(startMs: Int64) {
-        track.removeAll()
-        routePoints.removeAll()
-        // A fresh arm owns no earlier route. Clearing here also drops one left behind by a session that
-        // was killed and never ended, so it cannot be adopted by the next workout.
-        persistedPointCount = 0
-        restoredSeam = nil
-        ActiveRouteStore.clear()
-        filter = TrackFilter()
-        self.startMs = startMs
-        pausedAtMs = nil
-        pausedDurationMs = 0
-        distanceM = 0
-        paceSecPerKm = nil
-        pointCount = 0
-        rawFixCount = 0
-        isRecording = true
-
-        switch manager.authorizationStatus {
-        case .notDetermined:
-            // Ask now; updates begin in `locationManagerDidChangeAuthorization` once the user answers.
-            manager.requestWhenInUseAuthorization()
-        case .authorizedWhenInUse, .authorizedAlways:
-            beginUpdates()
-        default:
-            // Denied / restricted: stay armed but capture nothing. The workout still banks HR + Effort,
-            // and the saved row carries no route (honest "—"), exactly like Android when permission is
-            // refused (#101). We do NOT re-prompt — that's the user's Settings choice to reverse.
-            break
-        }
+        ActiveRouteStore.clear(from: routeDefaults)
+        prepare(startMs: startMs, points: [], pausedAtMs: nil, pausedDurationMs: 0)
+        activate(allowPrompt: true)
     }
 
-    /// Re-arm a route after restoring an in-flight workout from disk. Route points themselves are not
-    /// persisted mid-session, but the original clock and pause accounting must survive so subsequent
-    /// live pace excludes all time the workout spent paused before and across the relaunch.
+    /// Keep a paused workout completely idle. Leave the saved route in place until the workout ends
+    /// so a second interruption during launch cannot erase it.
     func restore(startMs: Int64, pausedAtMs: Int64?, pausedDurationMs: Int64) {
-        // Read before `start` clears the key, then seed, so a restored session continues the route it was
-        // already drawing instead of beginning a second one at relaunch.
-        let banked = ActiveRouteStore.load()
-        start(startMs: startMs)
-        if let banked {
-            routePoints = banked
-            track = banked.map { RouteMath.LatLng($0.lat, $0.lon) }
-            persistedPointCount = banked.count
-            restoredSeam = banked.last
-            pointCount = track.count
-            distanceM = RouteMath.totalMeters(track)
-            ActiveRouteStore.store(banked)
-        }
+        prepare(startMs: startMs, points: ActiveRouteStore.load(from: routeDefaults) ?? [],
+                pausedAtMs: pausedAtMs, pausedDurationMs: pausedDurationMs)
+        if pausedAtMs == nil { activate(allowPrompt: false) }
+    }
+
+    private func prepare(startMs: Int64, points: [WorkoutRoutePoint], pausedAtMs: Int64?, pausedDurationMs: Int64) {
+        isRecording = false
+        manager?.stopUpdatingLocation()
+        manager = nil
+        self.startMs = startMs
+        earliestFixMs = startMs
+        self.pausedAtMs = pausedAtMs
         self.pausedDurationMs = max(0, pausedDurationMs)
-        if let pausedAtMs {
-            self.pausedAtMs = pausedAtMs
-            manager.stopUpdatingLocation()
-            isRecording = false
+        filter = TrackFilter()
+        routePoints = points
+        track = points.map { RouteMath.LatLng($0.lat, $0.lon) }
+        persistedPointCount = points.count
+        restoredSeam = points.last
+        pointCount = track.count
+        distanceM = RouteMath.totalMeters(track)
+        paceSecPerKm = nil
+        rawFixCount = 0
+    }
+
+    private func activate(allowPrompt: Bool) {
+        isRecording = true
+        let client = manager ?? makeClient(self)
+        manager = client
+        switch client.authorizationStatus {
+        case .notDetermined where allowPrompt:
+            client.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways:
+            client.startUpdatingLocation()
+        default:
+            break
         }
     }
 
@@ -584,36 +597,34 @@ final class GpsWorkoutRecorder: NSObject, ObservableObject {
     /// whatever was captured, possibly empty). Tears down location updates so no battery is spent after.
     @discardableResult
     func stop() -> [RouteMath.LatLng] {
-        manager.stopUpdatingLocation()
         isRecording = false
+        manager?.stopUpdatingLocation()
+        manager = nil
+        pausedAtMs = nil
+        startMs = 0
         // Both End and Discard come through here, so clearing once covers both. `track` is left alone, so
         // `capturedRoute()` still returns the whole route to whoever is saving it.
-        ActiveRouteStore.clear()
+        ActiveRouteStore.clear(from: routeDefaults)
         persistedPointCount = 0
-        let final = track
-        return final
+        return track
     }
 
     func pause() {
         guard isRecording else { return }
         pausedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
-        manager.stopUpdatingLocation()
         isRecording = false
+        manager?.stopUpdatingLocation()
+        // While paused no further fixes will trigger the normal 25-point checkpoint.
+        savePendingPoints()
     }
 
     func resume() {
-        guard startMs > 0 else { return }
-        if let pausedAtMs {
-            pausedDurationMs += Int64(Date().timeIntervalSince1970 * 1000) - pausedAtMs
-            self.pausedAtMs = nil
-        }
-        isRecording = true
-        switch manager.authorizationStatus {
-        case .authorizedWhenInUse, .authorizedAlways:
-            beginUpdates()
-        default:
-            break
-        }
+        guard startMs > 0, let pausedAtMs else { return }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        pausedDurationMs += max(0, now - pausedAtMs)
+        self.pausedAtMs = nil
+        earliestFixMs = now
+        activate(allowPrompt: true)
     }
 
     /// The encoded polyline + distance for the captured route, or nil when fewer than two points landed
@@ -628,11 +639,10 @@ final class GpsWorkoutRecorder: NSObject, ObservableObject {
 
     // MARK: Updates
 
-    fileprivate func beginUpdates() {
-        // Wrapped: a Mac with no location services, or an OEM quirk, must never crash the app — just
-        // record nothing. Mirrors Android's try/catch around requestLocationUpdates (#101).
-        guard CLLocationManager.locationServicesEnabled() else { return }
-        manager.startUpdatingLocation()
+    private func savePendingPoints() {
+        guard routePoints.count > persistedPointCount else { return }
+        ActiveRouteStore.store(routePoints, into: routeDefaults)
+        persistedPointCount = routePoints.count
     }
 
     /// Fold a batch of (already bound-checked at the source) fixes into the route, updating live
@@ -642,6 +652,10 @@ final class GpsWorkoutRecorder: NSObject, ObservableObject {
         rawFixCount += fixes.count
         var changed = false
         for fix in fixes {
+            // Core Location may deliver a cached position before the live one. It cannot establish
+            // the start of this workout or disprove continuity with the last point saved before a kill.
+            guard fix.tMs >= earliestFixMs, fix.accuracyM.isFinite else { continue }
+            if let previous = routePoints.last, fix.tMs <= previous.tMs { continue }
             if let pt = filter.accept(fix) {
                 if let seam = restoredSeam {
                     restoredSeam = nil
@@ -659,7 +673,7 @@ final class GpsWorkoutRecorder: NSObject, ObservableObject {
                         distanceM = 0
                         pointCount = 0
                         persistedPointCount = 0
-                        ActiveRouteStore.clear()
+                        ActiveRouteStore.clear(from: routeDefaults)
                     }
                 }
                 track.append(pt)
@@ -669,8 +683,7 @@ final class GpsWorkoutRecorder: NSObject, ObservableObject {
             }
         }
         if routePoints.count - persistedPointCount >= ActiveRouteStore.pointsPerWrite {
-            ActiveRouteStore.store(routePoints)
-            persistedPointCount = routePoints.count
+            savePendingPoints()
         }
         guard changed else { return }
         pointCount = track.count
@@ -701,10 +714,10 @@ final class GpsWorkoutRecorder: NSObject, ObservableObject {
 extension GpsWorkoutRecorder: @preconcurrency CLLocationManagerDelegate {
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        guard isRecording else { return }
+        guard isRecording, manager === self.manager else { return }
         switch manager.authorizationStatus {
         case .authorizedWhenInUse, .authorizedAlways:
-            beginUpdates()
+            manager.startUpdatingLocation()
         case .denied, .restricted:
             // Revoked mid-session: stop streaming but keep whatever route was captured so far (honest).
             manager.stopUpdatingLocation()
@@ -714,13 +727,18 @@ extension GpsWorkoutRecorder: @preconcurrency CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard manager === self.manager else { return }
+        receive(locations)
+    }
+
+    func receive(_ locations: [CLLocation]) {
         // CoreLocation hands us an UNTRUSTED batch — map to RawFix and let TrackFilter bound-check every
         // field (accuracy, coordinate range, speed) before any of it reaches the stored route.
-        let fixes: [RawFix] = locations.map {
-            RawFix(lat: $0.coordinate.latitude,
-                   lon: $0.coordinate.longitude,
-                   accuracyM: $0.horizontalAccuracy,
-                   tMs: Int64($0.timestamp.timeIntervalSince1970 * 1000))
+        let fixes: [RawFix] = locations.compactMap {
+            let time = ($0.timestamp.timeIntervalSince1970 * 1000).rounded(.towardZero)
+            guard let tMs = Int64(exactly: time) else { return nil }
+            return RawFix(lat: $0.coordinate.latitude, lon: $0.coordinate.longitude,
+                          accuracyM: $0.horizontalAccuracy, tMs: tMs)
         }
         ingest(fixes)
     }

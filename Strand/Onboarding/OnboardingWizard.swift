@@ -217,31 +217,8 @@ public struct OnboardingWizard: View {
 
     // MARK: Navigation
 
-    /// Leaving the Notifications step is the one point in onboarding where we actually ask the OS for
-    /// notification permission — everything before this only explained why (the `NotificationsStep`
-    /// card). Without this, NOOP never showed up under Settings → Notifications at all unless a user
-    /// later found and enabled one of the opt-in automations (wind-down, battery, illness) buried in
-    /// More → Alarms/Automations, each of which lazily requests on its own toggle. Mirrors the Android
-    /// onboarding's `OnboardingPage.Notifications` step (`OnboardingScreen.kt`): request only if not
-    /// already determined (so a re-run/upgrade doesn't re-prompt), and advance once the OS dialog is
-    /// dismissed either way — the per-feature toggles still handle a later denial on their own.
+    /// Navigation stays available whether or not the wearer sets up local alerts.
     private func advance() {
-        guard step != .notifications else {
-            UNUserNotificationCenter.current().getNotificationSettings { settings in
-                guard settings.authorizationStatus == .notDetermined else {
-                    Task { @MainActor in advanceStep() }
-                    return
-                }
-                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
-                    Task { @MainActor in advanceStep() }
-                }
-            }
-            return
-        }
-        advanceStep()
-    }
-
-    private func advanceStep() {
         guard let next = Step(rawValue: step.rawValue + 1) else { onFinished(); return }
         withAnimation(StrandMotion.gentle) { step = next }
     }
@@ -963,6 +940,8 @@ private struct ImportStep: View {
 // MARK: - Step 9 · Notifications (wrist alerts priming)
 
 private struct NotificationsStep: View {
+    @State private var authorization: UNAuthorizationStatus?
+    @State private var requesting = false
     @State private var pulse = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Low Power Mode / "Reduce motion in NOOP" pose these looping glows still too. Onboarding is
@@ -970,9 +949,10 @@ private struct NotificationsStep: View {
     @ObservedObject private var motion = NoopMotionState.shared
     private var poseStill: Bool { motion.poseStill(reduceMotion) }
     var body: some View {
-        StepShell(title: String(localized: "Stay in the loop"),
-                  subtitle: String(localized: "NOOP can tap your wrist when your \(Platform.deviceNoun) needs you. No glance at the screen required.")) {
-            VStack(spacing: 24) {
+        StepShell(title: String(localized: "Notifications"),
+                  subtitle: String(localized: "Notifications are optional. Set them up for battery warnings and reminders, or continue without them.")) {
+            VStack(spacing: 20) {
+                notificationChoice
                 ZStack {
                     Circle()
                         .stroke(StrandPalette.accent.opacity(0.25), lineWidth: 2)
@@ -1021,7 +1001,43 @@ private struct NotificationsStep: View {
                 #endif
             }
         }
+        .task { await refreshAuthorization() }
         .onAppear { if !poseStill { withAnimation(StrandMotion.breathe) { pulse = true } } }
+    }
+
+    /// The button is optional. Permission callbacks only refresh this card, so a late answer cannot
+    /// advance a second page after the wearer has moved on.
+    @ViewBuilder private var notificationChoice: some View {
+        switch authorization {
+        case .notDetermined:
+            Button("Set up notifications") {
+                guard !requesting else { return }
+                requesting = true
+                Task { @MainActor in
+                    _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                    await refreshAuthorization()
+                    requesting = false
+                }
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .disabled(requesting)
+        case .denied:
+            Text("Notifications are off. You can change this in system settings.")
+                .font(StrandFont.subhead)
+                .foregroundStyle(StrandPalette.textSecondary)
+                .multilineTextAlignment(.center)
+        case .authorized:
+            Label("Notifications are allowed.", systemImage: "checkmark.circle")
+                .font(StrandFont.subhead)
+                .foregroundStyle(StrandPalette.statusPositive)
+        default:
+            EmptyView()
+        }
+    }
+
+    @MainActor
+    private func refreshAuthorization() async {
+        authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
     }
 }
 

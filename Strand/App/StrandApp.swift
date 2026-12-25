@@ -2,7 +2,38 @@ import SwiftUI
 import StrandDesign
 import UserNotifications
 
+#if DEBUG
+/// Hosted unit tests link the real module. Choose a windowless scene before creating the app model,
+/// registering for notifications, restoring workouts, opening a store or starting Bluetooth.
 @main
+@MainActor
+enum StrandLaunch {
+    private(set) static var isTestHost = false
+
+    static func usesTestHost(_ environment: [String: String]) -> Bool {
+        environment["NOOP_UNIT_TESTS"] == "1"
+            || environment["XCTestConfigurationFilePath"]?.isEmpty == false
+            || environment["XCTestBundlePath"]?.isEmpty == false
+    }
+
+    static func main() {
+        isTestHost = usesTestHost(ProcessInfo.processInfo.environment)
+        if isTestHost {
+            TestHost.main()
+        } else {
+            StrandApp.main()
+        }
+    }
+
+    private struct TestHost: App {
+        var body: some Scene { Settings { EmptyView() } }
+    }
+}
+#endif
+
+#if !DEBUG
+@main
+#endif
 struct StrandApp: App {
     init() {
         // #1008: pin the pre-change Overnight-only default for existing installs before

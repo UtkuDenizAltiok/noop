@@ -1571,6 +1571,10 @@ public final class BLEManager: NSObject, ObservableObject {
         }
     }
 
+    #if DEBUG && os(macOS)
+    var hasBluetoothClient: Bool { central != nil }
+    #endif
+
     /// Designated initializer for testing and preview use: accepts a pre-built Collector.
     init(state: LiveState, deviceId: String = "my-whoop", collector: Collector?) {
         self.state = state
@@ -1578,6 +1582,11 @@ public final class BLEManager: NSObject, ObservableObject {
         self.router = FrameRouter(state: state)
         self.collector = collector
         super.init()
+        #if DEBUG && os(macOS)
+        // The lifecycle test exercises the injected collector. A live central could ask for permission
+        // or reconnect a saved strap in response to the powered-on callback.
+        if StrandLaunch.isTestHost { return }
+        #endif
         // Deliberately NOT seeded from the global key here. It belongs to whichever strap synced last,
         // which on a two-strap install is not the one the screens are scoped to — the misattribution this
         // whole change removes. `seedLastSyncFromActiveStrap` fills it from the ACTIVE strap once the

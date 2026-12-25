@@ -343,9 +343,9 @@ struct SmartAlarmView: View {
                     }
                 }
             }
-            .onChangeCompat(of: behavior.smartAlarmEnabled) { _ in model.applySmartAlarm() }
-            .onChangeCompat(of: behavior.smartAlarmMinutes) { _ in model.applySmartAlarm() }
-            .onChangeCompat(of: behavior.smartAlarmWeekdays) { _ in model.applySmartAlarm() }
+            .onChangeCompat(of: behavior.smartAlarmEnabled) { _ in model.applySmartAlarm(allowNotificationPrompt: true) }
+            .onChangeCompat(of: behavior.smartAlarmMinutes) { _ in model.applySmartAlarm(allowNotificationPrompt: true) }
+            .onChangeCompat(of: behavior.smartAlarmWeekdays) { _ in model.applySmartAlarm(allowNotificationPrompt: true) }
         }
     }
 
@@ -466,7 +466,7 @@ struct SmartAlarmView: View {
                         overrides = [:]
                         // #1864: re-arm the strap alarm + backup notification so they drop the per-day
                         // times and revert to the single default, matching the wind-down nudge's revert.
-                        model.applySmartAlarm()
+                        model.applySmartAlarm(allowNotificationPrompt: true)
                     }
                 }
         }
@@ -638,7 +638,7 @@ struct SmartAlarmView: View {
                     overrides[weekday] = nil
                     // #1864: re-arm so clearing an override reverts that day's wake to the default time
                     // on the strap alarm + backup notification too, not just the wind-down nudge.
-                    model.applySmartAlarm()
+                    model.applySmartAlarm(allowNotificationPrompt: true)
                 } label: {
                     Image(systemName: "arrow.uturn.backward")
                         .font(.system(size: 12, weight: .semibold))
@@ -674,7 +674,7 @@ struct SmartAlarmView: View {
                 // #1864: re-arm the strap alarm + backup notification so the new per-day time takes
                 // effect immediately, not just the wind-down reminder. Without this the override moved
                 // only the evening nudge and left the wake on the default time.
-                model.applySmartAlarm()
+                model.applySmartAlarm(allowNotificationPrompt: true)
             }
         )
     }

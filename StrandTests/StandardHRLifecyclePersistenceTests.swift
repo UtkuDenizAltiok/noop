@@ -32,6 +32,9 @@ final class StandardHRLifecyclePersistenceTests: XCTestCase {
             now: { 1_750_000_000 }
         )
         let manager = BLEManager(state: LiveState(), collector: collector)
+        #if DEBUG
+        XCTAssertFalse(manager.hasBluetoothClient)
+        #endif
 
         // Three accepted rows are intentionally below the 30-row cadence threshold. The invalid values
         // prove that the host-receipt line reports Collector's accepted/rejected split, not input totals.
