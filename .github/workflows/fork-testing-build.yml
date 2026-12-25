@@ -1,113 +1,31 @@
 # Fork-only: ONE on-demand testing build that publishes ALL platforms into ONE release.
 #
-# A `meta` job creates a single dated prerelease, then the android / macOS / iOS jobs each attach
-# their artifact to that SAME tag — so every release has NOOP-android + NOOP-android-debug (Android)
-# + NOOP-macos.zip + NOOP-ios-unsigned.ipa together, each stamped with the base app version.
-# Replaces the older split fork-testing-apk.yml + fork-testing-apple.yml.
-# Unsigned/debug-keyed, no secrets. Trigger from the Actions tab. (Built from noop-staging via --ref.)
+# Keep the current release available during compilation. Build jobs have read-only
+# permissions. Publication begins after both APKs and both Apple archives are ready.
 name: Testing build (fork)
 
 on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: testing-build
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   meta:
     runs-on: ubuntu-latest
     outputs:
-      tag: ${{ steps.m.outputs.tag }}
       ver: ${{ steps.m.outputs.ver }}
     steps:
       - uses: actions/checkout@v5
       - id: m
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="testing-latest"
-          DATE=$(date -u +%Y-%m-%d)
           VER=$(grep -m1 'MARKETING_VERSION' project.yml | sed -E 's/.*"([^"]+)".*/\1/')
-          SHA="${GITHUB_SHA:0:7}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
-          # ROLLING release: recreate the single tag so stale (incl. old-version) assets never linger —
-          # one stable URL, always the newest build, zero cleanup. (To KEEP a build, cut a one-off tag.)
-          #
-          # The delete USED to end in `|| true`, which could not tell "the tag is not there yet",
-          # which is the normal first-run case and fine, from "the delete failed", which makes the
-          # create below certain to fail (#2174). Build 499 hit a 500 from GitHub here, the create
-          # then stopped on "Release.tag_name already exists", and since meta gates all four build
-          # legs a blip in a metadata step threw away the Android, iOS and macOS builds behind it.
-          # The message a reader got described the symptom and pointed away from the cause.
-          delete_rolling_release() {
-            local out status attempt
-            for attempt in 1 2 3; do
-              out=$(gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes 2>&1) && status=0 || status=$?
-              [ "$status" -eq 0 ] && return 0
-              # Nothing there to delete is success, not failure: first build, or an earlier run that
-              # got as far as deleting. Anything else is worth another go, GitHub 5xx being transient.
-              case "$(printf '%s' "$out" | tr '[:upper:]' '[:lower:]')" in
-                *"not found"*|*404*) return 0 ;;
-              esac
-              echo "release delete attempt ${attempt} of 3 did not succeed: ${out}"
-              sleep $((attempt * 5))
-            done
-            return 1
-          }
-          delete_rolling_release || {
-            echo "::error::Could not delete $TAG after 3 attempts. Not creating over it, because that fails with a message about the tag existing rather than about this."
-            exit 1
-          }
-          # Assert rather than assume. A delete that reports success but leaves the release standing
-          # would otherwise be read by the create as a name clash, which is the confusion above.
-          # Known limit: a 5xx on this view reads the same as a clean 404, so a blip here lands back
-          # on the create's own error. That is where we were before, not somewhere worse, and failing
-          # the build on an inconclusive view would stop builds whose release really had gone.
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::$TAG still exists after a delete that reported success. Refusing to create over it."
-            exit 1
-          fi
-          # The TAG has to go as well, and its own failure is the quiet one. `create` ignores --target
-          # when the tag already exists, so a release gone but a tag left behind does not fail: it
-          # publishes today's assets against a tag still pointing at the previous build's commit, and
-          # nothing says so. The release title carries $SHA from the workflow, so it would read as
-          # today's build while `git checkout testing-latest` handed someone yesterday's source.
-          # Deleting the ref directly is the same thing --cleanup-tag meant to do, so try once more
-          # before giving up rather than failing a build over a leftover.
-          if gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "$TAG survived --cleanup-tag; deleting the ref directly."
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
-            if gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1; then
-              echo "::error::The tag $TAG could not be removed. Creating now would publish this build against the previous build's commit, so stopping instead."
-              exit 1
-            fi
-          fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --target "${{ github.sha }}" \
-            --title "NOOP Staging — base ${VER} · ${DATE} · ${SHA}" \
-            --notes "NOOP ${VER} · public testing release for Android, macOS and iPhone. Built from [${SHA}](https://github.com/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}) on ${DATE}.
-
-          - **Android** — \`NOOP-android-v${VER}.apk\` for everyday use. Staging app ID \`com.noop.whoop.staging\`.
-          - **Android debug** — \`NOOP-android-debug-v${VER}.apk\` for development. Separate app ID \`com.noop.whoop.debug\`. Both APKs use the shared testing key.
-          - **macOS** — unzip \`NOOP-macos-v${VER}.zip\` and drag NOOP Staging.app to Applications. Apple silicon and Intel. Ad hoc signed without Apple notarization.
-          - **iPhone** — open \`NOOP-ios-unsigned-v${VER}.ipa\` in AltStore or SideStore. Keep the widget and the same Apple ID. It uses the original bundle identifier and can replace another NOOP installation.
-          - **Lift Log** — fill in \`lift-log-program-template.xlsx\`, then choose Lift Log → Import.
-
-          Back up before switching builds. For updates, install over the existing app. Share health exports only in private."
-          # Belt-and-braces: a rolling tag is deleted with --cleanup-tag and recreated seconds later, and
-          # that recreate has come back as a DRAFT — the 9.2.1 staging build did, and a draft release does
-          # not create its tag, so the assets were unreachable and the `testing-latest` URL 404'd until
-          # someone noticed. Whatever the cause (the tag delete is not instant on GitHub's side), asserting
-          # the published state costs one idempotent call and cannot make things worse.
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
-          DRAFT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)
-          [ "$DRAFT" = "false" ] || { echo "::error::$TAG is still a draft — testers cannot download it."; exit 1; }
-          # The spreadsheet is part of every public testing release.
-          gh release upload "$TAG" docs/lift-log-program-template.xlsx --repo "$GITHUB_REPOSITORY" --clobber
 
   android:
     needs: meta
@@ -131,16 +49,31 @@ jobs:
       # -PstagingRelease gives the release APK a .staging app id so it installs beside the official app.
       - name: Build debug + staging-release APKs
         run: ./gradlew assembleFullDebug assembleFullRelease -PstagingRelease
-      - name: Version the filenames + attach
+      - name: Version the filenames
         env:
-          GH_TOKEN: ${{ github.token }}
           VER: ${{ needs.meta.outputs.ver }}
         run: |
           cp app/build/outputs/apk/full/debug/*.apk "NOOP-android-debug-v${VER}.apk"
           cp app/build/outputs/apk/full/release/*.apk "NOOP-android-v${VER}.apk"
-          gh release upload "${{ needs.meta.outputs.tag }}" \
-            "NOOP-android-v${VER}.apk" "NOOP-android-debug-v${VER}.apk" \
-            --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Verify the Android build code and both APK signatures
+        run: |
+          set -euo pipefail
+          tools=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          test -x "$tools"
+          code=$(sed -nE 's/^ *versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)
+          [[ "$code" =~ ^[0-9]+$ ]]
+          for file in NOOP-android-*.apk; do
+            "$tools" verify "$file"
+            "$(dirname "$tools")/aapt" dump badging "$file" > "$RUNNER_TEMP/package.txt"
+            grep -F "versionCode='$code'" "$RUNNER_TEMP/package.txt"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: noop-testing-android
+          path: android/NOOP-android-*.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
 
   macos:
     needs: meta
@@ -171,9 +104,8 @@ jobs:
           echo "archs: $(lipo -archs "$EXE")"
           { lipo -archs "$EXE" | grep -qw x86_64 && lipo -archs "$EXE" | grep -qw arm64; } \
             || { echo "::error::macOS binary is not universal (expected x86_64 + arm64)"; exit 1; }
-      - name: Package + attach
+      - name: Package
         env:
-          GH_TOKEN: ${{ github.token }}
           VER: ${{ needs.meta.outputs.ver }}
         run: |
           APP=$(find build/dd/Build/Products -maxdepth 3 -name '*.app' -type d | head -1)
@@ -187,7 +119,13 @@ jobs:
           codesign --force --deep --sign - "$APP"
           codesign -dvv "$APP" 2>&1 | grep -Ei 'identifier|signature|flags' || true
           ditto -c -k --keepParent "$APP" "NOOP-macos-v${VER}.zip"
-          gh release upload "${{ needs.meta.outputs.tag }}" "NOOP-macos-v${VER}.zip" --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: noop-testing-macos
+          path: NOOP-macos-*.zip
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
 
   ios:
     needs: meta
@@ -209,9 +147,8 @@ jobs:
           -derivedDataPath build/dd
           CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
           build
-      - name: Package sideload .ipa (strip watch, preserve app/widget capabilities) + attach
+      - name: Package sideload .ipa (strip watch, preserve app/widget capabilities)
         env:
-          GH_TOKEN: ${{ github.token }}
           VER: ${{ needs.meta.outputs.ver }}
         run: |
           APP=$(find build/dd/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -type d | head -1)
@@ -228,7 +165,79 @@ jobs:
           Tools/prepare-ios-sideload-app.sh "$APP"
           rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
           zip -qr "NOOP-ios-unsigned-v${VER}.ipa" Payload
-          gh release upload "${{ needs.meta.outputs.tag }}" "NOOP-ios-unsigned-v${VER}.ipa" --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: noop-testing-ios
+          path: NOOP-ios-unsigned-*.ipa
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    needs: [meta, android, macos, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: noop-testing-*
+          merge-multiple: true
+          path: packages
+      - name: Validate every package before touching the public release
+        run: |
+          cp docs/lift-log-program-template.xlsx packages/
+          python3 Tools/testing-release.py packages "$GITHUB_REPOSITORY" "$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
+          head -1 "$RUNNER_TEMP/notes.md"
+      - name: Publish the complete build at the existing release URL
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ needs.meta.outputs.ver }}
+        run: |
+          set -euo pipefail
+          TAG=testing-latest
+          TITLE="NOOP Staging $VER · Android, macOS and iPhone · $(date -u +%F) · ${GITHUB_SHA:0:9}"
+          REPO="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          # Refuse to replace an unexpected release or to move the rolling tag backwards.
+          gh api "$REPO/releases/tags/$TAG" > "$RUNNER_TEMP/current.json"
+          jq -e '.prerelease and (.draft | not)' "$RUNNER_TEMP/current.json"
+          BEFORE=$(gh api "$REPO/git/ref/tags/$TAG" --jq .object.sha)
+          case "$(gh api "$REPO/compare/$BEFORE...$GITHUB_SHA" --jq .status)" in
+            ahead|identical) ;;
+            *) echo "::error::Testing tag is not an ancestor of this build"; exit 1 ;;
+          esac
+          # Never remove the release while builds are running. Refresh its five files in
+          # place, verify server-side digests and only then announce new build numbers.
+          # A new filename or an extra asset needs a deliberate release migration.
+          diff -u <(jq -r '.assets[].name' "$RUNNER_TEMP/current.json" | sort) \
+            <(find packages -type f -printf '%f\n' | sort)
+          changed=()
+          for file in packages/*; do
+            expected="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            if ! jq -e --arg name "${file##*/}" --arg sha "$expected" \
+              'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $sha)' \
+              "$RUNNER_TEMP/current.json" >/dev/null; then
+              changed+=("$file")
+            fi
+          done
+          if (( ${#changed[@]} )); then
+            gh release upload "$TAG" "${changed[@]}" --clobber
+          fi
+          gh api "$REPO/releases/tags/$TAG" > "$RUNNER_TEMP/uploaded.json"
+          for file in packages/*; do
+            expected="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg name "${file##*/}" --arg sha "$expected" \
+              'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $sha)' "$RUNNER_TEMP/uploaded.json"
+          done
+          if [[ "$BEFORE" != "$GITHUB_SHA" ]]; then
+            gh api -X PATCH "$REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=false >/dev/null
+          fi
+          gh release edit "$TAG" --target "$GITHUB_SHA" --prerelease --draft=false \
+            --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md"
+          test "$(gh api "$REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$GITHUB_SHA"
+          gh api "$REPO/releases/tags/$TAG" --jq '.assets[].name'
 
   # Fork-only housekeeping: the disposable `noop-staging` branch exists ONLY to feed this build. Once every
   # platform job has finished (pass OR fail — always()), delete it so GitHub's "Compare & pull request"
@@ -236,7 +245,9 @@ jobs:
   # deleting the branch orphans nothing. Guarded to the disposable branch name — a run dispatched from main
   # (or any other ref) is left alone.
   cleanup:
-    needs: [meta, android, macos, ios]
+    needs: publish
+    permissions:
+      contents: write
     if: ${{ always() && github.ref_type == 'branch' && github.ref_name == 'noop-staging' }}
     runs-on: ubuntu-latest
     steps:

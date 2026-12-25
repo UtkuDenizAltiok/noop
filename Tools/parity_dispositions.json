@@ -454,6 +454,32 @@
       "platform": "kotlin",
       "rationale": "v6 step 7: resolves the pass's sleep need outside the JaCoCo-budgeted analyzeRecentOnCpu. Swift resolves the same need inline in the excluded app-layer analyzeRecent (SleepNeed.storeAutomatic and Rest.resolvedNeedHours); the shared arithmetic is the governed pair RestScorer.resolvedNeedHours / Rest.resolvedNeedHours.",
       "twin_path": "Strand/Data/IntelligenceEngine.swift"
+    },
+    {
+      "type": "platform_specific",
+      "kind": "add-unpaired-function",
+      "identity": "kotlin\u0000android/app/src/main/java/com/noop/data/WhoopDao.kt::updateEditedSleepVitals/7#1",
+      "identity_sha256": "a13219cdcbbbf97e746d33715d5f8c87d72f41f260103049672ce9752b986df7",
+      "platform": "kotlin",
+      "rationale": "Room requires a separate @Query method for its conditional UPDATE of edited sleep vitals. The repository and GRDB methods form the checked pair. GRDB runs this same statement inline without a DAO interface."
+    },
+    {
+      "type": "out_of_scope_twin",
+      "kind": "add-unpaired-function",
+      "identity": "kotlin\u0000android/app/src/main/java/com/noop/analytics/IntelligenceEngine.kt::persistSleepAfterCorrections/7#1",
+      "identity_sha256": "5dd88397b3ed4cef3f68dfc99aee4f3d6a65b9916908b45e78446ed18b7a0865",
+      "platform": "kotlin",
+      "rationale": "Kotlin extracts the edited-session compare-and-update, dismissal guard and kept-start selection to stay within the instrumented JVM method size budget. The same operations run together in the Swift app IntelligenceEngine.analyzeRecent sleep persistence block.",
+      "twin_path": "Strand/Data/IntelligenceEngine.swift"
+    },
+    {
+      "type": "out_of_scope_twin",
+      "kind": "add-unpaired-function",
+      "identity": "kotlin\u0000android/app/src/main/java/com/noop/analytics/IntelligenceEngine.kt::reconcileStoredSleep/10#1",
+      "identity_sha256": "d6844c2c2bf7ce79d4e544727a6e36e69edd48c12939218531e1134cab5fb769",
+      "platform": "kotlin",
+      "rationale": "Kotlin extracts the per-device overlap reconciliation after sleep persistence to stay within the instrumented JVM method size budget. The same operations run together in the Swift app IntelligenceEngine.analyzeRecent stored sleep deduplication block.",
+      "twin_path": "Strand/Data/IntelligenceEngine.swift"
     }
   ]
 }
