@@ -307,6 +307,10 @@ struct TodayView: View {
     // Bridged through the same `BackfillFlagBridge` as `liveBackfillingFlag` (no second LiveState observer).
     // Drives the Today Rest "Pending sync" state so a provisional score isn't shown as final.
     @State private var liveHistoryPendingSyncFlag = false
+    @State private var activeIsWhoop = true
+    @State private var morningHistory: MorningHistory?
+    private var currentHistory: MorningHistory? { selectedDayOffset == 0 ? morningHistory : nil }
+
     // #755: have the history-wide reads ever populated this session? Used so the FIRST load always runs them
     // (even mid-offload, so a cold launch during a sync is never a blank dashboard), while later re-loads can
     // safely defer them during an active backfill.
@@ -1136,14 +1140,8 @@ struct TodayView: View {
     }
 
     private func computeReadiness() -> ReadinessEngine.Readiness {
-        // Carry-over (#543): Readiness anchors on the day whose row carries today's vitals. Normally that's
-        // today's logical day; right after the rollover today has no scored row, so `evaluate` would read
-        // `.insufficient` and the whole Readiness card would VANISH while live HR ticks, the same blank
-        // the carried Charge/Synthesis avoid. So when carrying, anchor Readiness on the last scored day's
-        // key instead (the section header then stamps "Last night · <date>"). Honest: it's the real prior
-        // read, not a fabricated today's, and today's own readiness wins the instant tonight is scored.
-        let anchor = lastScoredRecoveryDay?.day ?? Repository.logicalDayKey(Date())
-        return ReadinessEngine.evaluate(days: repo.days, today: anchor)
+        // A dated prior Charge may stay visible, but it cannot prescribe today's training.
+        MorningReadout.readiness(repo.days, selected: selectedDayKey)
     }
 
     private func computeCalibration() -> Int? {
@@ -1565,7 +1563,12 @@ struct TodayView: View {
             // the boolean EDGE up. loadAll reads the flag to defer the heavy history-wide reads during an
             // active offload; the off→false edge below re-runs them as a safety net to the coalesced refresh.
             .background(BackfillFlagBridge(flag: $liveBackfillingFlag,
-                                            pendingSyncFlag: $liveHistoryPendingSyncFlag))
+                                            pendingSyncFlag: $liveHistoryPendingSyncFlag,
+                                            whoop: $activeIsWhoop))
+            .background {
+                MorningHistoryMonitor(hasNight: selectedDayOffset == 0 && displayDay?.totalSleepMin != nil,
+                                      notice: $morningHistory)
+            }
         }
         // Reload when the data refreshes OR the selected day changes, the HR trend and Rest score are
         // day-scoped, so navigating must re-fetch them for the newly selected window.
@@ -1737,10 +1740,7 @@ struct TodayView: View {
         let headline = readinessHeadlineText(r.level)
         let summary = readinessSummaryText(r.level)
         VStack(alignment: .leading, spacing: NoopMetrics.gap) {
-            // When Readiness is anchored on the carried last-scored day (#543), the overline stamps its
-            // date so the prior read isn't passed off as today's; otherwise the usual prompt.
-            SectionHeader("Readiness",
-                          overline: lastScoredRecoveryDay.map { "\(carriedCaption($0))" } ?? "Should you push today?")
+            SectionHeader("Readiness", overline: "Should you push today?")
             NoopCard {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 10) {
@@ -2287,7 +2287,7 @@ struct TodayView: View {
     @ViewBuilder
     private var readinessSheetBody: some View {
         let r = readiness
-        if r.level != .insufficient {
+        if selectedDayOffset == 0, currentHistory == nil, r.level != .insufficient {
             readinessCard(r)
         }
     }
@@ -2310,7 +2310,7 @@ struct TodayView: View {
                 // S4 (#205): the one-word readiness read kept on the hero now the full Readiness card folded
                 // into the Charge-ring tap. Push / Maintain / Rest, derived from the existing Readiness
                 // level; hidden when there isn't enough history (nil word). Sits beside the confidence pill.
-                if let word = Self.readinessWord(readiness.level) {
+                if selectedDayOffset == 0, currentHistory == nil, let word = Self.readinessWord(readiness.level) {
                     readinessHeroPill(word)
                 }
                 recoveryStatePill(score: score)
@@ -2354,6 +2354,13 @@ struct TodayView: View {
             return ("\(f.synthHeadline)", "\(f.synthBody)")
         }
         #endif
+        if let currentHistory {
+            return ("Pending sync", "\(currentHistory.message)")
+        }
+        if selectedDayOffset == 0, d?.totalSleepMin == nil, lastScoredRecoveryDay != nil {
+            return ("Waiting for last night's sleep",
+                    "Today's readings aren't in yet. They arrive once your strap syncs last night's sleep.")
+        }
         return (calibrationStatus ?? "\(synthesisCardStatus(d, score: score))",
                 calibrationDetail ?? "\(synthesisCardDetail(d, score: score))")
     }
@@ -2762,9 +2769,8 @@ struct TodayView: View {
         case .sleep:
             return sleepValue(d)
         case .steps:
-            // #843/#813, same-day real count only (strap @57 or same-day phone import); never the latest
-            // imported row or the sparkline tail (both went stale). Else fall through to the estimate.
-            let appleStepsForDay = appleDays.last(where: { $0.day == selectedDayKey })?.steps
+            // A phone import is still accessible separately, never a substitute for missing strap data.
+            let appleStepsForDay = activeIsWhoop ? nil : appleDays.last(where: { $0.day == selectedDayKey })?.steps
             let real = (d?.steps).map { intString(Double($0)) }
                 ?? appleStepsForDay.map { intString(Double($0)) }
             let est = stepsEstByDay[selectedDayKey].map { intString(Double($0)) }
@@ -4083,17 +4089,9 @@ struct TodayView: View {
                 sparkColor: StrandPalette.accent
             )
         case .steps:
-            // Prefer a REAL step count: the strap's own @57 counter (DailyMetric.steps, WHOOP 5/MG),
-            // then Apple Health FOR THE SELECTED DAY (#589, when the user imported phone steps for this
-            // day, show THAT number directly, not the strap estimate), then the loaded Apple-Health steps
-            // sparkline tail as a last-resort recent value. Only when a day has NONE of those real sources
-            // do we fall back to the on-device ESTIMATE (steps_est) a WHOOP 4.0 user gets, flagged "est."
-            // so it's never mistaken for a measured count. Mirrors Android (#276/#150).
-            // #843/#813, a day shows a REAL count only from the strap (@57) or a SAME-DAY phone import.
-            // Never the latest imported Apple-Health row (it can be days stale) or the sparkline tail (that
-            // is the most-recent value, not this day's): both froze the tile on an old import. Otherwise
-            // fall through to the on-device estimate ("est."). Mirrors Android stepsForDay (#276/#150).
-            let appleStepsForDay = appleDays.last(where: { $0.day == selectedDayKey })?.steps
+            // Match the Liquid dashboard's WHOOP source rule, including for a measured zero.
+            let appleStepsForDay = activeIsWhoop ? nil : appleDays.last(where: { $0.day == selectedDayKey })?.steps
+            let dateCaption = selectedDayOffset == 0 ? String(localized: "today") : Self.lastChargeDateFmt(selectedDayKey)
             let realSteps: String? = (d?.steps).map { intString(Double($0)) }
                 ?? appleStepsForDay.map { intString(Double($0)) }
             let estSteps = stepsEstByDay[selectedDayKey]
@@ -4113,11 +4111,11 @@ struct TodayView: View {
                 // An estimated day reads "est." plus the calibration STATUS (k / days / confidence) so a
                 // frozen-looking estimate self-explains (#760/#792); a not-yet-calibrated day says how many
                 // more phone-counted days are needed (so a blank tile is never silently unexplained, #589).
-                caption: realSteps != nil ? String(localized: "today")
+                caption: realSteps != nil ? dateCaption
                     : (estSteps != nil ? stepsEstimateCaption
-                       : (needsCalibration ? stepsCalibrationCaption : String(localized: "today"))),
+                       : (needsCalibration ? stepsCalibrationCaption : dateCaption)),
                 accent: (realSteps != nil || estSteps != nil) ? StrandPalette.metricCyan : StrandPalette.textPrimary,
-                sparkline: sparks["steps"],
+                sparkline: activeIsWhoop ? repo.days.suffix(14).compactMap { $0.steps.map(Double.init) } : sparks["steps"],
                 sparkColor: StrandPalette.metricCyan,
                 // H6, an estimated (or awaiting-calibration) steps tile carries a small ⚙︎ that opens the
                 // steps-calibration sheet (the SAME one Settings hosts), so a WHOOP 4.0 user can tune or
@@ -4129,7 +4127,7 @@ struct TodayView: View {
                 accessory: {
                     if isEstimated || needsCalibration {
                         stepsCalibrationButton
-                    } else if realSteps != nil, let cls = stepActivityClassToday {
+                    } else if selectedDayOffset == 0, realSteps != nil, let cls = stepActivityClassToday {
                         stepActivityIcon(cls)
                     }
                 }
@@ -5664,14 +5662,17 @@ private struct BackfillFlagBridge: View {
     /// the view tree (the 1 Hz flood isolation the top-of-type note describes). nil when the caller
     /// doesn't need it.
     @Binding var pendingSyncFlag: Bool
+    @Binding var whoop: Bool
     var body: some View {
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
             .onAppear {
+                if whoop != live.activeIsWhoop { whoop = live.activeIsWhoop }
                 if flag != live.backfilling { flag = live.backfilling }
                 if pendingSyncFlag != live.historyPendingSync { pendingSyncFlag = live.historyPendingSync }
             }
+            .onChangeCompat(of: live.activeIsWhoop) { whoop = $0 }
             .onChangeCompat(of: live.backfilling) { now in if flag != now { flag = now } }
             .onChangeCompat(of: live.historyPendingSync) { now in if pendingSyncFlag != now { pendingSyncFlag = now } }
     }

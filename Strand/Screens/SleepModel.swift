@@ -27,8 +27,7 @@ struct Stages {
 struct Night {
     let session: CachedSleepSession
     let stages: Stages
-    /// The REAL per-segment timeline for on-device computed nights (nil for imported nights,
-    /// whose export carries totals only — those keep the synthetic reconstruction below). (#77)
+    /// Only actual recorded segments. Totals-only imports have no sequence to draw. (#77)
     var realSegments: [SleepInterval]? = nil
     /// The actual stored block(s) this merged Night was built from. `session` above is a SYNTHETIC
     /// merge for display; an edit must target a real row, so it resolves it from here by identity
@@ -74,27 +73,41 @@ struct Night {
     /// The wall-clock start of the night (for the Hypnogram's clock labels).
     var onsetDate: Date { Date(timeIntervalSince1970: TimeInterval(session.effectiveStartTs)) }
 
-    /// Stage intervals laid end-to-end across the night, in seconds from start.
-    /// On-device computed nights use their REAL timeline; imported nights are reconstructed
-    /// from durations only (the export has no per-epoch timeline).
+    /// A time axis implies we know when each stage occurred. For aggregate imports or an
+    /// inconsistent timeline, both cards already have a duration-only breakdown.
     var intervals: [SleepInterval] {
-        if let real = realSegments, real.count >= 2 { return real }
-        var t: TimeInterval = 0
-        var out: [SleepInterval] = []
-        func add(_ stage: SleepStage, _ minutes: Double) {
-            guard minutes > 0 else { return }
-            let secs = minutes * 60
-            out.append(SleepInterval(stage: stage, start: t, end: t + secs))
-            t += secs
+        guard let segments = realSegments, segments.count >= 2,
+              MorningReadout.hasCoherentStages(self) else { return [] }
+        return segments
+    }
+
+    /// Keep a stored efficiency on its own night. If absent, only this night's stages can supply it.
+    var stageEfficiencyPct: Double? {
+        if let stored = session.efficiency, stored.isFinite, (0...100).contains(stored) {
+            return stored <= 1.0 ? stored * 100 : stored
         }
-        // A plausible architecture: deep early, REM later, awake last.
-        add(.light, stages.light * 0.4)
-        add(.deep, stages.deep)
-        add(.light, stages.light * 0.3)
-        add(.rem, stages.rem)
-        add(.light, stages.light * 0.3)
-        add(.awake, stages.awake)
-        return out
+        guard timeInBed > 0 else { return nil }
+        return min(100, stages.asleep / timeInBed * 100)
+    }
+
+    /// One subtitle for Sleep and the optional Today card. A fraction calculated over only
+    /// classified minutes is not the fraction of the full night spent asleep.
+    func stageSubtitle(simple: Bool, oura: Bool) -> String {
+        guard MorningReadout.hasCoherentStages(self), let efficiency = stageEfficiencyPct else {
+            return String(localized: "Stage times don’t match the whole night. Sleep efficiency is unavailable here.")
+        }
+        let duration = SimpleDayPlan.durationText(timeInBed)
+        let pct = "\(Int(efficiency.rounded()))%"
+        let caption = oura ? String(localized: "raw on-device stages")
+            : simple ? String(localized: "stages are estimates") : String(localized: "stages approximate (on-device)")
+        if simple {
+            let base = String(localized: "\(duration) in bed, asleep for \(pct) of it")
+            return realSegments == nil ? base : base + " · " + caption
+        }
+        if realSegments != nil {
+            return String(localized: "\(duration) in bed · \(pct) efficiency · \(caption)")
+        }
+        return String(localized: "\(duration) in bed · \(pct) efficiency")
     }
 
     /// When the wearer fell asleep and woke (`SleepClockTimes`, the one funnel every readout of these times
@@ -159,7 +172,7 @@ struct Night {
 
 /// Memoized result of every expensive SleepView derivation. Built once per data change in
 /// `SleepModel.build(_:)` and read by the subviews, so full passes over the day rows / sleep sessions
-/// and the Night.intervals reconstruction no longer run on every render.
+/// and timeline validation no longer run on every render.
 struct SleepModel {
     /// (latest, latestDay, typical mean, full history) per metric — mirrors SleepView's per-tile series.
     /// `latestDay` is the yyyy-MM-dd the `latest` value was carried from (nil when there is no latest
@@ -202,9 +215,6 @@ struct SleepModel {
     /// Stage intervals for the hypnogram — computed once (Night.intervals is a computed
     /// property; it was previously re-derived on each access during render).
     let intervals: [SleepInterval]
-    /// True when `intervals` are the stager's persisted per-epoch segments (on-device
-    /// APPROXIMATE staging), not the synthesized architecture.
-    let isPersistedHypnogram: Bool
     /// True when `night` is the stage-less STUB for a newest day that failed to merge (#940: e.g.
     /// an impossible hand-edit staged all-awake). The hero then renders the honest no-stage-data
     /// header for it, exactly as the navigated ◀/▶ stub path does, while the tiles / ledger /
@@ -334,19 +344,13 @@ extension SleepModel {
             }
             if let m = motionByStart[frag.startTs] { motion.append(contentsOf: m) }
         }
-        let orderedFrags = Array(group)
-        for (prev, next) in zip(orderedFrags, orderedFrags.dropFirst()) {
-            let gapStart = prev.endTs, gapEnd = next.effectiveStartTs
-            guard gapEnd > gapStart else { continue }
-            segs.append(SleepInterval(stage: .awake,
-                                      start: TimeInterval(gapStart - onset),
-                                      end: TimeInterval(gapEnd - onset)))
-        }
+        // A missing span between fragments is unobserved. Inserting a synthetic awake
+        // interval here would turn a recording gap into an apparent measured awakening.
         guard stages.asleep > 0 else { return nil }
         let eff = stages.total > 0 ? stages.asleep / stages.total : nil
         let synth = CachedSleepSession(startTs: onset, endTs: wake, efficiency: eff,
                                        restingHr: nil, avgHrv: nil, stagesJSON: nil)
-        let realSegs = segs.count >= 2 ? segs.sorted { $0.start < $1.start } : nil
+        let realSegs = segs.isEmpty ? nil : segs.sorted { $0.start < $1.start }
         return Night(session: synth, stages: stages, realSegments: realSegs, sourceBlocks: sessions,
                      motionEpochs: motion, habitualMidsleepSec: habitualMidsleepSec,
                      clock: SleepClockTimes.of(Array(group)))
@@ -644,7 +648,6 @@ extension SleepModel {
         return SleepModel(
             night: night,
             intervals: night.intervals,
-            isPersistedHypnogram: (night.realSegments?.count ?? 0) >= 2,
             isStubNight: isStub,
             performance: performanceSeries(days: inputs.days, importedSleep: inputs.importedSleep),
             efficiency: efficiencySeries(days: inputs.days),

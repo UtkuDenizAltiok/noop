@@ -161,6 +161,7 @@ struct SleepView: View {
     private var simpleMode: Bool { SimpleModePrefs.isSimple(stored: simpleModeStored, showingAll: showAll) }
     /// The plain guide entry presented as a sheet from a Simple-mode card's info button (nil = closed).
     @State private var plainGuideTerm: PlainGuideTerm?
+    @State private var morningHistory: MorningHistory?
 
     var body: some View {
         // Resolve the memoized model for THIS render. `dataKey` is O(1)-ish (counts + last-row
@@ -191,7 +192,7 @@ struct SleepView: View {
                     VStack(alignment: .leading, spacing: NoopMetrics.sectionSpacing) {
                         if let sleepUndo { sleepUndoBanner(sleepUndo) }
                         deletedSleepSection
-                        SleepFreshnessNote(latestWakeTs: resolved.night.session.endTs)
+                        SleepFreshnessNote(latestWakeTs: resolved.night.session.endTs, history: morningHistory)
                         if resultNoticeVisible {
                             DataPendingNote(title: "Sleep result updated",
                                             message: "This night's sleep times or total asleep changed by at least five minutes.",
@@ -233,6 +234,11 @@ struct SleepView: View {
                     emptyState
                     alarmsEntry
                 }
+            }
+            .background {
+                MorningHistoryMonitor(hasNight: resolved.map {
+                    Calendar.current.isDateInToday(Date(timeIntervalSince1970: TimeInterval($0.night.session.endTs)))
+                } ?? false, notice: $morningHistory)
             }
             // LiquidScoreGauge owns its own count-up animation (same as Home heroes).
             // Persist the freshly-built model so subsequent renders with the same inputs hit
@@ -614,12 +620,14 @@ struct SleepView: View {
         )
     }
 
-    /// The night the Rest hero reflects: the ◀/▶-navigated night while browsing (falling back to
-    /// last night only if that navigated night hasn't decoded yet), else last night. Keeps the
-    /// hero's score, vessel fill, state word, provenance badge and overline on the SAME night the
-    /// hypnogram shows — the fix for the score freezing on last night's value during navigation.
+    /// A browsed night can have a real clock but no stages. Match the chart's placeholder
+    /// instead of silently switching the score back to the newest night.
     private func heroNight(_ model: SleepModel) -> Night {
-        (nightOffset == 0 ? model.night : navNight) ?? model.night
+        guard nightOffset != 0 else { return model.night }
+        if let navNight { return navNight }
+        guard let session = sessionRow(at: nightOffset) else { return model.night }
+        return Night(session: session, stages: Stages(awake: 0, light: 0, deep: 0, rem: 0),
+                     sourceBlocks: dayBlocks(at: nightOffset), habitualMidsleepSec: habitualMidsleepSec)
     }
 
     /// The sleep-performance score (0–100) for a SPECIFIC night: the imported WHOOP figure for that
@@ -786,6 +794,10 @@ struct SleepView: View {
     private func restHero(_ model: SleepModel) -> some View {
         let night = heroNight(model)
         let score = performanceScore(for: night)
+        let stamp = MorningReadout.previousWake(night, now: Date(), calendar: .current).map {
+            let date = $0.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(AppLanguage.activeLocale))
+            return String(localized: "From \(date)")
+        }
         VStack(spacing: 0) {
             Text("Sleep")
                 .font(StrandFont.rounded(24, weight: .semibold))
@@ -807,22 +819,16 @@ struct SleepView: View {
                             diameter: 184,
                             animated: true,
                             captionText: String(localized: "of 100"),
+                            captionColor: StrandPalette.textPrimary,
                             tapPassesThrough: true
                         )
                     }
                     .buttonStyle(LiquidPressStyle())
                     .accessibilityLabel(String(localized: "Rest \(Int(score.rounded())) of 100, \(Self.sleepScoreWord(score))"))
+                    .accessibilityValue(Text(stamp ?? ""))
                     .accessibilityHint(Text("Explains this score"))
-                    VStack(spacing: 2) {
-                        Text("Rest")
-                            .font(StrandFont.overline).tracking(1.6).textCase(.uppercase)
-                            .foregroundStyle(Color.white.opacity(0.72))
-                        Text(Self.sleepScoreWord(score))
-                            .font(StrandFont.subhead.weight(.semibold))
-                            .foregroundStyle(Color.white.opacity(0.90))
-                    }
-                    .shadow(color: .black.opacity(0.30), radius: 2, y: 1)
-                    .accessibilityHidden(true)
+                    restVerdict(score, stamp: stamp)
+                        .accessibilityHidden(true)
                 }
                 .padding(.top, 8)
             } else if let score {
@@ -834,29 +840,35 @@ struct SleepView: View {
                         diameter: 184,
                         animated: true,
                         captionText: String(localized: "of 100"),
-                        numberColor: Color.white.opacity(0.98),
-                        captionColor: Color.white.opacity(0.52)
+                        captionColor: StrandPalette.textPrimary
                     )
-                    Text(Self.sleepScoreWord(score))
-                        .font(StrandFont.subhead.weight(.semibold))
-                        .foregroundStyle(Color.white.opacity(0.90))
-                        .shadow(color: .black.opacity(0.30), radius: 2, y: 1)
+                    restVerdict(score, stamp: stamp)
                 }
                 .padding(.top, 8)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(String(localized: "Sleep performance \(Int(score.rounded())) of 100, \(Self.sleepScoreWord(score))"))
+                .accessibilityValue(Text(stamp ?? ""))
             } else {
                 VStack(spacing: NoopMetrics.space1) {
-                    CountUpText(
-                        value: night.stages.asleep,
-                        format: { durationText($0) },
-                        font: StrandFont.number(42),
-                        color: Color.white.opacity(0.96)
-                    )
-                    Text("asleep last night")
-                        .font(StrandFont.subhead)
-                        .foregroundStyle(Color.white.opacity(0.72))
+                    if night.stages.asleep > 0 {
+                        CountUpText(
+                            value: night.stages.asleep,
+                            format: { durationText($0) },
+                            font: StrandFont.number(42),
+                            color: StrandPalette.textPrimary
+                        )
+                        Text("Asleep").font(StrandFont.subhead)
+                    } else {
+                        Text("No stage data recorded for this night.")
+                            .font(StrandFont.subhead)
+                    }
+                    if let stamp { Text(stamp).font(StrandFont.caption.weight(.semibold)) }
                 }
+                .foregroundStyle(StrandPalette.textPrimary)
+                .multilineTextAlignment(.center)
+                .padding(NoopMetrics.space3)
+                .background(StrandPalette.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, NoopMetrics.space4)
                 .padding(.top, 14)
                 .padding(.bottom, 4)
                 .accessibilityElement(children: .combine)
@@ -923,6 +935,26 @@ struct SleepView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// The status banner can move the verdict onto the light canvas beyond the night image.
+    /// Keep a solid surface behind it even when the wearer has made the other cards transparent.
+    private func restVerdict(_ score: Double, stamp: String?) -> some View {
+        VStack(spacing: NoopMetrics.space1) {
+            if let stamp {
+                Text(stamp).font(StrandFont.subhead.weight(.semibold))
+            }
+            HStack(spacing: NoopMetrics.space2) {
+                Text("Rest").font(StrandFont.overline).tracking(1.6).textCase(.uppercase)
+                Text(Self.sleepScoreWord(score)).font(StrandFont.subhead.weight(.semibold))
+            }
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(StrandPalette.textPrimary)
+        .padding(.horizontal, NoopMetrics.space4)
+        .padding(.vertical, NoopMetrics.space2)
+        .background(StrandPalette.surfaceRaised, in: RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, NoopMetrics.space4)
     }
 
     /// Fixed night-scene band behind Sleep scroll content — same ScreenScaffold.topBackground pattern
@@ -1170,34 +1202,13 @@ struct SleepView: View {
         return "\(start)-\(end)"
     }
 
-    /// Simple mode's stage-card subtitle: the same two figures said in words ("6h 49m in bed, asleep for 98%
-    /// of it") and the staging caveat without the jargon. An Oura night keeps its own caption, which says
-    /// the ring classified the stages itself.
-    private func plainStageSubtitle(_ night: Night, isPersisted: Bool, ouraCaption: String) -> String {
-        let base = String(localized: "\(durationText(night.timeInBed)) in bed, asleep for \(efficiencyText(night)) of it")
-        guard isPersisted else { return base }
-        let caveat = repo.activeDeviceIsOura ? ouraCaption : String(localized: "stages are estimates")
-        return base + " · " + caveat
-    }
-
     /// The stage-breakdown ChartCard for a decoded night: hypnogram when intervals
     /// reconstruct, else the proportional stage bar. Intervals are passed in so offset 0
     /// uses the memoized `model.intervals` rather than re-deriving them. (#160)
     @ViewBuilder
     private func stageCard(_ night: Night, intervals: [SleepInterval]) -> some View {
         let s = night.stages
-        let isPersisted = (night.realSegments?.count ?? 0) >= 2
-        // An Oura night's stages are the ring's RAW on-device SleepNet classification (decoded off the 0x49
-        // phase stream), NOT a NOOP approximation — so it gets its own honest caption instead of the
-        // "stages approximate (on-device)" one that describes NOOP's own sparse-motion staging.
-        let stageCaption = repo.activeDeviceIsOura
-            ? String(localized: "raw on-device stages")
-            : String(localized: "stages approximate (on-device)")
-        let subtitle = simpleMode
-            ? plainStageSubtitle(night, isPersisted: isPersisted, ouraCaption: stageCaption)
-            : isPersisted
-                ? String(localized: "\(durationText(night.timeInBed)) in bed · \(efficiencyText(night)) efficiency · \(stageCaption)")
-                : String(localized: "\(durationText(night.timeInBed)) in bed · \(efficiencyText(night)) efficiency")
+        let subtitle = night.stageSubtitle(simple: simpleMode, oura: repo.activeDeviceIsOura)
         VStack(alignment: .leading, spacing: NoopMetrics.space2) {
             if intervals.count >= 2 {
                 // #sleep-chart-style (Settings → Appearance): Classic keeps the per-stage timeline ROWS
@@ -1378,7 +1389,7 @@ struct SleepView: View {
     /// reads honestly). (#H9)
     private func stageStagingIsLowConfidence(_ night: Night) -> Bool {
         let s = night.stages
-        guard let effPct = efficiencyPct(night) else { return false }
+        guard let effPct = night.stageEfficiencyPct else { return false }
         return SleepView.isStagingLowConfidence(
             asleepMin: s.asleep, deepMin: s.deep, remMin: s.rem, efficiency: effPct / 100.0)
     }
@@ -2492,7 +2503,7 @@ struct SleepView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        SleepFreshnessNote(latestWakeTs: nil)
+        SleepFreshnessNote(latestWakeTs: nil, history: morningHistory)
         if repo.loaded, simpleMode {
             // Design v6, step 6: a new wearer's first look at Sleep says what happens next, in words. The full
             // view's text points to Data Sources and Intelligence, which Simple mode keeps under All features.
@@ -2522,21 +2533,6 @@ struct SleepView: View {
 
     // The Sleep-debt ledger formatters (`debtHeadline` / `debtTag` / `debtRead` / `debtBalanceColor` /
     // `debtSigned`) moved to `SleepDebtLedgerCard` with the card; they had no other caller in SleepView.
-
-    private func efficiencyText(_ night: Night) -> String {
-        let e = efficiencyPct(night)
-        return e.map { "\(Int($0.rounded()))%" } ?? "—"
-    }
-
-    /// Efficiency in percent. Prefer the stored session value, else asleep / time-in-bed.
-    private func efficiencyPct(_ night: Night) -> Double? {
-        if let stored = night.session.efficiency ?? repo.today?.efficiency {
-            return stored <= 1.0 ? stored * 100 : stored
-        }
-        let bed = night.timeInBed
-        guard bed > 0 else { return nil }
-        return Swift.min(100, night.stages.asleep / bed * 100)
-    }
 
     private func durationText(_ minutes: Double) -> String {
         let m = Swift.max(0, Int(minutes.rounded()))
@@ -3020,6 +3016,7 @@ private struct SleepFreshnessNote: View {
     @EnvironmentObject private var live: LiveState
     @EnvironmentObject private var intelligence: IntelligenceEngine
     let latestWakeTs: Int?
+    let history: MorningHistory?
 
     var body: some View {
         let calendar = Calendar.current
@@ -3037,21 +3034,23 @@ private struct SleepFreshnessNote: View {
         let status = resolveSleepFreshness(
             hasCurrentNight: current,
             morningReady: calendar.component(.hour, from: now) >= 6,
-            syncing: live.backfilling,
+            syncing: history != nil || live.backfilling,
             calculating: intelligence.computing || calculationQueued,
             syncedSinceDayStart: (live.lastSyncedAt ?? 0) >= start.timeIntervalSince1970,
             syncFailed: live.lastSyncError != nil
         )
         switch status {
         case .syncing:
-            SyncingHistoryNote(chunks: live.syncChunksThisSession)
+            let state = history ?? .receiving
+            DataPendingNote(title: state == .receiving ? "Syncing strap history…" : "Pending sync",
+                            message: LocalizedStringKey(state.message), symbol: "arrow.triangle.2.circlepath")
         case .calculating:
             DataPendingNote(title: "Calculating last night's sleep…",
                             message: "Your strap history is in. NOOP is detecting and staging the night now.",
                             symbol: "waveform.path.ecg")
         case .syncFailed:
             DataPendingNote(title: "Last night's sleep hasn't synced",
-                            message: "The history sync stopped before it finished. Keep the strap nearby and try Sync again.",
+                            message: "Check Bluetooth and keep your strap nearby, then sync again.",
                             symbol: "exclamationmark.arrow.triangle.2.circlepath")
         case .awaitingSync:
             DataPendingNote(title: "Waiting for last night's sleep",
@@ -3192,7 +3191,7 @@ private struct SleepTimeEditor: View {
     /// action; `deleteLabel` lets the nap editor say "Delete this nap".
     init(bedTs: Int, wakeTs: Int,
          title: LocalizedStringKey = "Edit sleep times",
-         blurb: LocalizedStringKey = "Correct when you fell asleep and when you woke. NOOP works out the stages again for the new times and keeps your correction through the next strap sync.",
+         blurb: LocalizedStringKey = "Only change times you’re sure about. Sleep stages are recalculated, but heart readings and Charge can still reflect the original times.",
          bedLabel: LocalizedStringKey = "Fell asleep",
          wakeLabel: LocalizedStringKey = "Woke",
          deleteLabel: LocalizedStringKey = "Delete this sleep",

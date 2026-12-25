@@ -68,8 +68,10 @@ struct LiquidTodayView: View {
     // Read unconditionally like the classic TodayView's `spo2CandidateSpark` — always empty when
     // the toggle is off, so no separate gate is needed at fetch time.
     @State private var spo2CandidateByDay: [String: Double] = [:]
-    @State private var stepsEst: Double?           // steps_est, day-keyed to the selected day (fallback)
-    @State private var importedStepsDay: Int?      // Apple Health steps for the selected day (middle tier)
+    @State private var stepReading: MorningReadout.Steps?
+    @State private var morningHistory: MorningHistory?
+    @State private var activeLoad = UUID()
+    @State private var loadedDayKey: String?
     @State private var importedActiveKcalDay: Double?  // #616: Apple Health active energy for the day (calorie fallback)
     @State private var weightKg: Double?           // #204: Apple Health weight ?: profile fallback
     @State private var hrValues: [Double] = []     // hrBuckets since midnight → 5-min means
@@ -123,8 +125,8 @@ struct LiquidTodayView: View {
     /// resolver as the Simple Sleep tab's line (`SimpleDayPlan.sleepVersusNeed`). Resolved in `load()`, only
     /// while Simple mode is on.
     @State private var cachedSimpleSleep: (asleep: Double, need: Double)?
-    /// The day an earlier Rest score comes from (the ring's fresh-tail carry), for Simple mode's "From 4 Nov"
-    /// line under the Rest ring. Nil for the selected day's own score and while Simple mode is off.
+    /// The source day of a carried Rest score, for the "From 4 Nov"
+    /// line under the Rest ring. Nil for the selected day's own score.
     @State private var carriedRestDayKey: String?
     /// Mirrors of the wind-down reminder's stored settings (`WindDownNudge`'s keys), observed only so Today
     /// re-renders when the Alarms screen changes them; `simpleTonight` reads the values through
@@ -146,6 +148,7 @@ struct LiquidTodayView: View {
     /// trusts a baseline on, `SimpleWelcome.learnedNights`), for Simple mode's "Getting to know you" card.
     /// Resolved in `load()`, today only.
     @State private var cachedBaselineNights: Int?
+    @State private var returnAfterBreak: String?
     /// Simple mode's inputs for tonight's goal, resolved in `load()` for today only: the sleep debt the Sleep
     /// tab's ledger shows (minutes; the same sessions, nap credit and need), the Sleep tab's need in whole
     /// minutes, and the wearer's usual wake time as a minute of the day (nil until enough nights exist).
@@ -537,6 +540,10 @@ struct LiquidTodayView: View {
         // A light tick when the day changes (swipe or calendar pick) — the WHOOP-style day nav should
         // feel physical ("every tiny little thing").
         .liquidSelectionHaptic(trigger: selectedDayOffset)
+        .background {
+            MorningHistoryMonitor(hasNight: selectedDayOffset == 0 && displayDay?.totalSleepMin != nil,
+                                  notice: $morningHistory)
+        }
         // A firm tick when the pull passes the release threshold (the custom liquid refresh).
         .liquidMediumHaptic(trigger: pullHaptic)
         // hydrationSeq joins the id so logging a drink re-reads the card immediately, the same trigger set
@@ -800,7 +807,7 @@ struct LiquidTodayView: View {
                           onGuide: { if simpleMode { plainGuideTerm = .charge } else { guideSection = .charge } },
                           detailRoute: simpleMode ? .scorePage(simpleScoreSnapshot(.charge)) : .metric(HeroRingMetric.charge),
                           caption: simpleMode ? simpleChargeWord : nil,
-                          subcaption: simpleMode ? simpleChargeCarriedDay : nil,
+                          subcaption: chargeCarriedDay,
                           explainsScore: simpleMode)
             // #45: the hero Effort must honour the user's Effort scale like every other Effort read-out.
             // Show the value on the chosen scale (0–100 or WHOOP 0–21) with the matching vessel max, and
@@ -820,7 +827,7 @@ struct LiquidTodayView: View {
                           onGuide: { if simpleMode { plainGuideTerm = .rest } else { guideSection = .rest } },
                           detailRoute: simpleMode ? .scorePage(simpleScoreSnapshot(.rest)) : .metric(HeroRingMetric.rest),
                           caption: simpleMode ? restScore.map { SimpleScoreWords.rest($0) } : nil,
-                          subcaption: simpleMode ? carriedRestDayKey.map { String(localized: "From \(TodayView.lastChargeDateFmt($0))") } : nil,
+                          subcaption: carriedRestDayKey.map { String(localized: "From \(TodayView.lastChargeDateFmt($0))") },
                           explainsScore: simpleMode)
                 .overlay(alignment: .top) {
                     if let sourceLabel = heroSourceLabel {
@@ -1275,7 +1282,7 @@ struct LiquidTodayView: View {
                     .lineLimit(1).minimumScaleFactor(0.6)   // yield to the pills rather than push them to wrap
                 Spacer(minLength: 8)
                 HStack(spacing: 8) {
-                    if let word = readinessWord {
+                    if historyMessage == nil, let word = readinessWord {
                         Text(word)
                             .font(StrandFont.caption.weight(.bold))
                             .foregroundStyle(StrandPalette.chargeColor)
@@ -1286,7 +1293,7 @@ struct LiquidTodayView: View {
                     }
                     HStack(spacing: 5) {
                         Circle().fill(StrandPalette.chargeColor).frame(width: 6, height: 6)
-                        Text(chargeDisplay.stateLabel)
+                        Text(chargeCarriedDay ?? chargeDisplay.stateLabel)
                             .font(StrandFont.caption.weight(.bold))
                             .foregroundStyle(StrandPalette.chargeColor)
                     }
@@ -1316,12 +1323,12 @@ struct LiquidTodayView: View {
                         // readiness one-liner here — the same swap classic makes (`calibrationDetail ??
                         // synthesisCardDetail`), so the count the short greeting pill can't carry lands in
                         // the card and both Today screens read identically.
-                        Text(chargeDisplay.calibrationDetail ?? synthLine)
+                        Text(historyMessage ?? chargeDisplay.calibrationDetail ?? synthLine)
                             .font(StrandFont.body).foregroundStyle(StrandPalette.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                         // The reason the count is not moving, when nights are arriving empty. Sits under
                         // the progress rather than replacing it: the wearer needs both the number and why.
-                        if let why = chargeDisplay.calibrationReason(
+                        if historyMessage == nil, let why = chargeDisplay.calibrationReason(
                             dayKeys: repo.days.map(\.day), nightlyHrv: repo.days.map(\.avgHrv),
                             today: Repository.logicalDayKey(Date())) {
                             Text(why).font(StrandFont.caption)
@@ -1342,7 +1349,7 @@ struct LiquidTodayView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
-                        if synthesisExpanded {
+                        if synthesisExpanded, historyMessage == nil, readiness.level != .insufficient {
                             Text(LocalizedStringKey(readiness.summary)).font(StrandFont.caption)
                                 .foregroundStyle(StrandPalette.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -1507,7 +1514,11 @@ struct LiquidTodayView: View {
                     }
                     // The verdict as a headline a newcomer can act on, then the reason in a sentence. With no
                     // verdict yet the sentence stands alone, at the headline's weight.
-                    if simpleEaseOff {
+                    if let historyMessage {
+                        Text(historyMessage)
+                            .font(StrandFont.body).foregroundStyle(StrandPalette.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if simpleEaseOff {
                         Text("Start easy and see how you feel")
                             .font(StrandFont.headline).foregroundStyle(StrandPalette.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1526,7 +1537,7 @@ struct LiquidTodayView: View {
                             .font(StrandFont.body).foregroundStyle(StrandPalette.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if let why = chargeDisplay.calibrationReason(
+                    if historyMessage == nil, let why = chargeDisplay.calibrationReason(
                         dayKeys: repo.days.map(\.day), nightlyHrv: repo.days.map(\.avgHrv),
                         today: Repository.logicalDayKey(Date())) {
                         Text(why).font(StrandFont.caption)
@@ -1563,6 +1574,10 @@ struct LiquidTodayView: View {
         }
     }
 
+    private var historyMessage: String? {
+        selectedDayOffset == 0 ? (morningHistory?.message ?? returnAfterBreak) : nil
+    }
+
     private var simpleEaseOff: Bool {
         checkInEnabled && simpleTodaysOwnCharge != nil && strapStaleDays == nil &&
             CheckIn.easeOff(rested: morningAnswer?.rested, day: morningAnswer?.day,
@@ -1577,7 +1592,7 @@ struct LiquidTodayView: View {
     /// only when the sentence under it is the readiness line itself, so a calibrating or stale-strap card
     /// never carries a verdict above a sentence about something else.
     private var simpleDayVerdictHeadline: String? {
-        guard simpleCalibrationDetail == nil, strapStaleDays == nil else { return nil }
+        guard selectedDayOffset == 0, simpleCalibrationDetail == nil, strapStaleDays == nil else { return nil }
         switch readiness.level {
         case .primed: return String(localized: "A good day to push")
         case .balanced: return String(localized: "A normal training day")
@@ -1603,7 +1618,7 @@ struct LiquidTodayView: View {
     /// gone once the baseline is trusted.
     @ViewBuilder
     private var simpleGettingToKnowYouCard: some View {
-        if SimpleWelcome.showsCard(learnedNights: cachedBaselineNights, isToday: selectedDayOffset == 0),
+        if returnAfterBreak == nil, SimpleWelcome.showsCard(learnedNights: cachedBaselineNights, isToday: selectedDayOffset == 0),
            let nights = cachedBaselineNights {
             card {
                 SimpleGettingToKnowYou(
@@ -1618,7 +1633,8 @@ struct LiquidTodayView: View {
     /// Today's OWN Charge, or nil for a carried, calibrating or empty score and for any other day: the
     /// suggested range is advice for today, and an older night's Charge cannot give it.
     private var simpleTodaysOwnCharge: Double? {
-        guard selectedDayOffset == 0, case .scored(let pct) = chargeDisplay else { return nil }
+        guard selectedDayOffset == 0, historyMessage == nil,
+              case .scored(let pct) = chargeDisplay else { return nil }
         return pct
     }
 
@@ -1825,7 +1841,7 @@ struct LiquidTodayView: View {
         return carriedChargeDayKey
     }
 
-    /// Steps and calories: the two everyday activity numbers, as the same tiles (and the same imported-first
+    /// Steps and calories: the two everyday activity numbers, as the same tiles (and the same
     /// values and tap-through details) the full view's Key Metrics grid draws for them.
     private var simpleActivitySection: some View {
         VStack(spacing: 8) {
@@ -2241,24 +2257,40 @@ struct LiquidTodayView: View {
     // MARK: - Data
 
     private func load() async {
-        // #989: today's hydration total + goal. One metricSeries row + a UserDefaults read, same as classic
-        // TodayView.reloadHydration(). Cleared when the feature is off so the card can't show a stale total.
-        if hydrationEnabled {
-            hydrationTotalML = await repo.hydrationTotal(day: Repository.localDayKey(Date()))
-            hydrationGoalML = repo.hydrationGoalML(profileSex: profile.sex)
-        } else {
-            hydrationTotalML = nil
-            hydrationGoalML = nil
+        guard !Task.isCancelled else { return }
+        let ticket = UUID()
+        activeLoad = ticket
+        let tkey = selectedDayKey
+        let offset = selectedDayOffset
+        let stillCurrent = { !Task.isCancelled && ticket == activeLoad && offset == selectedDayOffset }
+        // Clear day-specific values before the first suspension. The pull gesture and the
+        // day picker can race even when the previous SwiftUI task was not cancelled.
+        if loadedDayKey != tkey {
+            loadedDayKey = tkey
+            restScore = nil
+            carriedRestDayKey = nil
+            cachedSimpleSleep = nil
+            stepReading = nil
+            simpleStepsHistory = []
+            importedActiveKcalDay = nil
+            liveTodayStrain = nil
+            cachedChargeDrivers = []
+            cachedChargeSkinDevC = nil
+            heroProviderByMetric = [:]
+            hrValues = []
+            hrSegments = []
+            workouts = []
+            kSparks = [:]
         }
-        // Resolve the O(days) lookups ONCE here (not on every body re-render): the selected day and the
-        // readiness verdict. Both scan repo.days (up to 599 rows); doing it per-render was the stutter.
         let day = resolveDisplayDay()
         cachedDisplayDay = day
-        await reloadRRUnitPolicy()
-        cachedReadiness = ReadinessEngine.evaluate(days: repo.days, today: day?.day)
-        // Prior-day vitals carry, resolved ONCE here (never in body). Bound to today's own key so it can't
-        // echo today's still-forming row; only on today (a past day's own row is the whole story).
-        let tkey = cachedDisplayDay?.day ?? selectedDayKey
+        cachedReadiness = MorningReadout.readiness(repo.days, selected: tkey)
+        if selectedDayOffset == 0, day?.recovery == nil {
+            returnAfterBreak = MorningReadout.lastSleepBeforeBreak(repo.days, today: tkey)
+                .map { MorningReadout.returnMessage($0) }
+        } else {
+            returnAfterBreak = nil
+        }
         cachedVitalsDay = (selectedDayOffset == 0) ? Repository.lastVitalsDay(days: repo.days, todayKey: tkey) : nil
         cachedRespDay = (selectedDayOffset == 0) ? Repository.lastRespDay(days: repo.days, todayKey: tkey) : nil
         cachedHrvDay = (selectedDayOffset == 0) ? Repository.lastHrvDay(days: repo.days, todayKey: tkey) : nil
@@ -2286,6 +2318,18 @@ struct LiquidTodayView: View {
             todayKey: tkey)
         carriedChargeDayKey = priorScored?.day
 
+        if hydrationEnabled {
+            let total = await repo.hydrationTotal(day: Repository.localDayKey(Date()))
+            guard stillCurrent() else { return }
+            hydrationTotalML = total
+            hydrationGoalML = repo.hydrationGoalML(profileSex: profile.sex)
+        } else {
+            hydrationTotalML = nil
+            hydrationGoalML = nil
+        }
+        await reloadRRUnitPolicy()
+        guard stillCurrent() else { return }
+
         let cal = Calendar.current
         let dayStart = cal.startOfDay(for: selectedLogicalDay)
         let calendarFrom = Int(dayStart.timeIntervalSince1970)
@@ -2296,7 +2340,8 @@ struct LiquidTodayView: View {
         let nextDayKey = Repository.localDayKey(cal.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart)
         let cycleMarkers = dayCycleMode == .sleepOnset
             ? await repo.exploreSeries(key: DayCycleIntelligenceIntegration.onsetKey, source: "my-whoop") : []
-        let from = cycleMarkers.last(where: { $0.day == selectedDayKey }).map { Int($0.value) } ?? calendarFrom
+        guard stillCurrent() else { return }
+        let from = cycleMarkers.last(where: { $0.day == tkey }).map { Int($0.value) } ?? calendarFrom
         let toExclusive = cycleMarkers.last(where: { $0.day == nextDayKey }).map { Int($0.value) } ?? calendarTo
         let to = max(from, toExclusive - 1)
         // #1001: in-progress Effort for TODAY, over the SAME window resolved just above (the day-cycle
@@ -2317,6 +2362,7 @@ struct LiquidTodayView: View {
             // for the STORED day. These two numbers meet in `effectiveEffort`, which takes the larger,
             // so a live value on the formula's yardstick outvoted an override set because the real
             // maximum is above it. See `ProfileStore.effortHRmax`.
+            guard stillCurrent() else { return }
             let maxHR = profile.effortHRmax
             let restHR = day?.restingHr.map(Double.init) ?? StrainScorer.defaultRestingHR
             let method = PuffinExperiment.effortMethod
@@ -2330,6 +2376,7 @@ struct LiquidTodayView: View {
         } else {
             liveStrainLocal = nil
         }
+        guard stillCurrent() else { return }
         liveTodayStrain = liveStrainLocal
 
         async let restA = repo.exploreSeries(key: "sleep_performance", source: "my-whoop")
@@ -2347,7 +2394,7 @@ struct LiquidTodayView: View {
         // Ask the same cross-source resolver the Classic Today view uses which source actually won each
         // displayed score. Include the exact carried-Charge day; a fixed relative lookback can miss a
         // legitimately old carried score.
-        let sourceDayKey = selectedDayKey
+        let sourceDayKey = tkey
         let sourceFromDay = min(sourceDayKey, priorScored?.day ?? sourceDayKey)
         async let chargeSourceA = repo.resolvedSeries(key: "recovery", source: Repository.whoopSource,
                                                       from: sourceFromDay, to: sourceDayKey)
@@ -2358,6 +2405,7 @@ struct LiquidTodayView: View {
 
         let restSeries = await restA
         let stepsSeries = await stepsA
+        guard stillCurrent() else { return }
         let restByDay = Dictionary(restSeries.map { ($0.day, $0.value) }, uniquingKeysWith: { _, last in last })
         // Selected day's Rest; tail fallback only at offset 0 (a past day with no row shows nothing) AND
         // only when the tail night is still fresh. #977: a live 5.0 whose sleep never scores (no overnight
@@ -2365,13 +2413,11 @@ struct LiquidTodayView: View {
         // forever while Charge advanced; freshness-gate the tail-fallback so a stale tail falls through to
         // the Rest hero's No-Data/calibrating state (same empty treatment Effort uses) instead of freezing.
         restScore = TodayView.freshRestScore(
-            todayValue: restByDay[selectedDayKey], lastDay: restSeries.last?.day,
+            todayValue: restByDay[tkey], lastDay: restSeries.last?.day,
             lastValue: restSeries.last?.value, isTodaySelected: selectedDayOffset == 0,
-            todayKey: selectedDayKey)
-        carriedRestDayKey = simpleMode
-            ? SimpleDayPlan.carriedRestDay(selectedDayValue: restByDay[selectedDayKey], shownScore: restScore,
-                                           tailDay: restSeries.last?.day)
-            : nil
+            todayKey: tkey)
+        carriedRestDayKey = SimpleDayPlan.carriedRestDay(
+            selectedDayValue: restByDay[tkey], shownScore: restScore, tailDay: restSeries.last?.day)
         // Simple mode's Charge drivers, for the row the ring shows (the #543 carry, else the selected day)
         // with the same inputs the classic Today's Charge sheet passes, so the two can never describe
         // different nights. Not resolved while Simple mode is off: a view that shows none pays nothing.
@@ -2410,6 +2456,7 @@ struct LiquidTodayView: View {
             let ledgerDays = SleepModel.debtLedgerLookbackDays(days: repo.days, todayKey: tkey)
             let blocks = await repo.allSleepSessions(days: ledgerDays)
             let habitual = await repo.habitualMidsleepSec()
+            guard stillCurrent() else { return }
             cachedSleepDebtMin = SleepModel.debtLedger(days: repo.days, sleeps: repo.sleeps, allSessions: blocks,
                                                        habitualMidsleepSec: habitual).magnitudeMin
             cachedUsualWakeMinute = SimpleDayPlan.usualWakeMinute(
@@ -2433,7 +2480,7 @@ struct LiquidTodayView: View {
         // a reload. Keys mirror the metric catalog so a tile's graph, its tap-through detail and Android's
         // Window all read the same signal. Rest reuses the already-loaded sleep_performance series.
         let sparkCutoff = Repository.localDayKey(cal.date(byAdding: .day, value: -29, to: dayStart) ?? dayStart)
-        let sparkRows = daysSnapshot.filter { $0.day >= sparkCutoff && $0.day <= selectedDayKey }
+        let sparkRows = daysSnapshot.filter { $0.day >= sparkCutoff && $0.day <= tkey }
         // #616: imported-first calorie spark (the day's imported Apple active energy ?: NOOP's on-device
         // estimate) over the window, so a Health-Connect / Apple-only calorie user gets a trend too —
         // matching the imported-first VALUE. Union of imported days + strap-row days. Mirrors Android's
@@ -2442,31 +2489,39 @@ struct LiquidTodayView: View {
         // Queue 11a: SpO₂ candidate fallback — day-keyed for the tile's value lookup, windowed for its
         // detailed-mode sparkline below (same shape as `restByDay`/`kSparks["spo2"]` above).
         let spo2CandSeries = await spo2CandA
+        let weightSeries = await weightA
+        guard stillCurrent() else { return }
         spo2CandidateByDay = Dictionary(spo2CandSeries.map { ($0.day, $0.value) }, uniquingKeysWith: { _, last in last })
         var winImportedKcal: [String: Double] = [:]
-        for r in appleRowsForSpark where r.day >= sparkCutoff && r.day <= selectedDayKey {
+        for r in appleRowsForSpark where r.day >= sparkCutoff && r.day <= tkey {
             if let k = r.activeKcal { winImportedKcal[r.day] = max(winImportedKcal[r.day] ?? 0, k) }
         }
         var winOnDeviceKcal: [String: Double] = [:]
         for r in sparkRows { if let k = r.activeKcalEst { winOnDeviceKcal[r.day] = k } }
         let energyKcalSpark: [(String, Double)] = Set(winImportedKcal.keys).union(winOnDeviceKcal.keys).sorted()
             .compactMap { day in (winImportedKcal[day] ?? winOnDeviceKcal[day]).map { (day, $0) } }
-        // Simple mode's usual day of steps: the same window, each day resolved the way `stepCount` resolves
-        // the selected day, so "usually" compares like with like whichever source a day's count came from.
+        // A daily step count never carries. Use the same day and source rules for the tile,
+        // its detail link and the prior days that Simple mode uses as the comparison.
+        let strapOnly = ble.state.activeIsWhoop
+        var importedSteps: [String: Int] = [:]
+        if !strapOnly {
+            for r in appleRowsForSpark where r.day >= sparkCutoff && r.day <= tkey {
+                if let s = r.steps { importedSteps[r.day] = max(importedSteps[r.day] ?? 0, s) }
+            }
+        }
+        var estimatedSteps: [String: Double] = [:]
+        for point in stepsSeries where point.day >= sparkCutoff && point.day <= tkey {
+            estimatedSteps[point.day] = point.value
+        }
+        stepReading = MorningReadout.steps(for: tkey, measured: day?.steps, apple: importedSteps[tkey],
+                                           estimates: estimatedSteps, strapOnly: strapOnly)
         if simpleMode {
-            var importedSteps: [String: Double] = [:]
-            for r in appleRowsForSpark where r.day >= sparkCutoff && r.day <= selectedDayKey {
-                if let s = r.steps { importedSteps[r.day] = max(importedSteps[r.day] ?? 0, Double(s)) }
-            }
-            var measuredSteps: [String: Double] = [:]
-            for r in sparkRows { if let s = r.steps { measuredSteps[r.day] = Double(s) } }
-            var estimatedSteps: [String: Double] = [:]
-            for point in stepsSeries where point.day >= sparkCutoff && point.day <= selectedDayKey {
-                estimatedSteps[point.day] = point.value
-            }
+            var measuredSteps: [String: Int] = [:]
+            for r in sparkRows { if let s = r.steps { measuredSteps[r.day] = s } }
             simpleStepsHistory = Set(measuredSteps.keys).union(importedSteps.keys).union(estimatedSteps.keys).sorted()
-                .compactMap { day in
-                    (measuredSteps[day] ?? importedSteps[day] ?? estimatedSteps[day]).map { (day: day, value: $0) }
+                .compactMap { key in
+                    MorningReadout.steps(for: key, measured: measuredSteps[key], apple: importedSteps[key],
+                                         estimates: estimatedSteps, strapOnly: strapOnly).count.map { (day: key, value: $0) }
                 }
         } else {
             simpleStepsHistory = []
@@ -2477,7 +2532,7 @@ struct LiquidTodayView: View {
             "hrv": sparkRows.compactMap { r in r.avgHrv.map { (r.day, $0) } },
             "rhr": sparkRows.compactMap { r in r.restingHr.map { (r.day, Double($0)) } },
             "spo2": sparkRows.compactMap { r in r.spo2Pct.map { (r.day, $0) } },
-            "spo2_candidate": spo2CandSeries.filter { $0.day >= sparkCutoff && $0.day <= selectedDayKey },
+            "spo2_candidate": spo2CandSeries.filter { $0.day >= sparkCutoff && $0.day <= tkey },
             // Added 2026-08-24 (queue 11c follow-up) for the new Skin Temp Key Metrics tile — already
             // loaded on `sparkRows` (`daysSnapshot`), same as every other DailyMetric-column tile above.
             "skin_temp": sparkRows.compactMap { r in r.skinTempDevC.map { (r.day, $0) } },
@@ -2487,47 +2542,30 @@ struct LiquidTodayView: View {
             // returned []. Bank the imported-first calorie series (built above) so the sparkline matches the
             // tile's imported-first number and a Health-Connect / Apple-only user gets a trend.
             "energy_kcal": energyKcalSpark,
-            "steps_est": stepsSeries.filter { $0.day >= sparkCutoff && $0.day <= selectedDayKey }
+            "steps_est": stepsSeries.filter { $0.day >= sparkCutoff && $0.day <= tkey }
                 .map { ($0.day, $0.value) },
-            "sleep_performance": restSeries.filter { $0.day >= sparkCutoff && $0.day <= selectedDayKey }
+            "sleep_performance": restSeries.filter { $0.day >= sparkCutoff && $0.day <= tkey }
                 .map { ($0.day, $0.value) },
-            "weight": (await weightA).filter { $0.day >= sparkCutoff && $0.day <= selectedDayKey },
+            "weight": weightSeries.filter { $0.day >= sparkCutoff && $0.day <= tkey },
         ]
-        stress = await Task.detached(priority: .utility) {
+        let currentStress = await Task.detached(priority: .utility) {
             StressModel(days: daysSnapshot, stored: storedStress)?.score
         }.value
-        fitnessAge = (await fitA).last?.value   // history-wide latest banked (not day-scoped)
-        vo2max = (await vo2A).last?.value        // #1391: latest banked VO₂max estimate
-        vitality = (await vitA).last?.value
-        // Steps is a DAILY metric, so key it to the SELECTED day (like restScore above), not the history-wide
-        // latest. Without this, swiping to a past day with no strap step count showed today's estimate (the
-        // `.last` value) instead of that day's. Mirrors the classic Today's stepsEstByDay[selectedDayKey].
-        let stepsByDay = Dictionary(stepsSeries.map { ($0.day, $0.value) }, uniquingKeysWith: { _, last in last })
-        stepsEst = stepsByDay[selectedDayKey] ?? (selectedDayOffset == 0 ? stepsSeries.last?.value : nil)
-        // Imported Apple Health steps for the SELECTED day (max across rows), the middle tier between the
-        // measured strap count and the motion estimate. Health Connect is Android-only, so apple-health is
-        // the sole import source on iOS. Mirrors Android `stepsForDay` (#377).
-        importedStepsDay = (await appleA).filter { $0.day == selectedDayKey }.compactMap { $0.steps }.max()
-        // #616: same-day imported active energy — the calorie fallback when the strap banked no on-device
-        // HR estimate for the day, so the tile/card/detail agree (imported-first, mirrors steps).
-        importedActiveKcalDay = (await appleA).filter { $0.day == selectedDayKey }.compactMap { $0.activeKcal }.max()
-
-        // Weight for the SELECTED day: prefers a real Apple-Health reading (today's daily, else the
-        // "weight" series' newest point so a sparse-but-recent value still renders). Falls back to the
-        // user's profile weight in the renderer (weightTile).
-        let appleRows = await appleA
-        let weightSeries = await weightA
-        weightKg = appleRows.filter { $0.day == selectedDayKey }.compactMap { $0.weightKg }.max()
-            ?? weightSeries.last(where: { $0.day <= selectedDayKey })?.value
-
-        // Awaited ONCE: the timestamps and the means have to come from the same read, or the segments
-        // would describe a different series than the one drawn.
-        let hrBuckets = await hrA
+        let (fitness, vo2, vital) = await (fitA, vo2A, vitA)
+        let (hrBuckets, sessions) = await (hrA, wkA)
+        let (chargeSource, effortSource, restSource) = await (chargeSourceA, effortSourceA, restSourceA)
+        guard stillCurrent() else { return }
+        stress = currentStress
+        fitnessAge = fitness.last?.value
+        vo2max = vo2.last?.value
+        vitality = vital.last?.value
+        importedActiveKcalDay = winImportedKcal[tkey]
+        weightKg = appleRowsForSpark.filter { $0.day == tkey }.compactMap { $0.weightKg }.max()
+            ?? weightSeries.last(where: { $0.day <= tkey })?.value
         hrValues = hrBuckets.map { $0.bpm }
         hrSegments = hrGapSegments(bucketTs: hrBuckets.map { $0.ts }, bucketSeconds: 300)
-        workouts = (await wkA).filter { $0.startTs >= from && $0.startTs < to }
+        workouts = sessions.filter { $0.startTs >= from && $0.startTs < to }
 
-        let (chargeSource, effortSource, restSource) = await (chargeSourceA, effortSourceA, restSourceA)
         let sourceResolutions = [
             ("recovery", chargeSource),
             ("strain", effortSource),
@@ -2548,6 +2586,7 @@ struct LiquidTodayView: View {
                 )
             }
         }
+        guard stillCurrent() else { return }
         heroProviderByMetric = providers
 
         // #today-hosted-cards: build the shared SleepModel that backs the hosted sleep cards, but ONLY when
@@ -2560,6 +2599,7 @@ struct LiquidTodayView: View {
             let hostedSessions = await repo.allSleepSessions()
             let hostedHabitual = await repo.habitualMidsleepSec()
             let hostedMotion = await repo.sessionMotions(sessions: hostedSessions)
+            guard stillCurrent() else { return }
             hostedSleepModel = SleepModel.build(SleepModelInputs(
                 days: repo.days,
                 sleeps: repo.sleeps,
@@ -2577,6 +2617,7 @@ struct LiquidTodayView: View {
                 repo: repo,
                 personalBaseline: PuffinExperiment.stressPersonalBaselineEnabled
             )?.result
+            guard stillCurrent() else { return }
             hostedStressHours = result?.timeline ?? []
             hostedStressActivityMaskedHours = result?.activityMaskedHours ?? 0
         } else {
@@ -2623,7 +2664,7 @@ struct LiquidTodayView: View {
     /// pass (readinessWord + synthLine + readiness.summary). The fallback runs only in the brief window
     /// before the first load() populates the cache.
     private var readiness: ReadinessEngine.Readiness {
-        cachedReadiness ?? ReadinessEngine.evaluate(days: repo.days, today: cachedDisplayDay?.day)
+        cachedReadiness ?? MorningReadout.readiness(repo.days, selected: selectedDayKey)
     }
 
     /// One card-level provenance label. Identical winners collapse to one name; mixed scores show at most
@@ -2657,11 +2698,8 @@ struct LiquidTodayView: View {
         return String(localized: "Advice for your day starts with your Charge, which needs \(Baselines.minNightsSeed) nights of sleep with the strap. Until then, go by how you feel.")
     }
 
-    /// Simple mode's second line under the Charge ring when it shows an earlier day's score: the day it
-    /// comes from ("From 4 Nov"), which the full view computes but never shows. Only the date: the full
-    /// caption says "Last night" for anything up to two days old (`TodayView.carryFreshnessDays`), which
-    /// names the wrong night on the second day. Nil for today's own score.
-    private var simpleChargeCarriedDay: String? {
+    /// The date belongs to the score, including in the full view and VoiceOver.
+    private var chargeCarriedDay: String? {
         guard case .carried = chargeDisplay, let key = carriedChargeDayKey else { return nil }
         let date = TodayView.lastChargeDateFmt(key)
         return String(localized: "From \(date)")
@@ -2679,7 +2717,7 @@ struct LiquidTodayView: View {
     /// #612: the number of days since the strap last delivered a usable night, when that is more than
     /// `Baselines.staleDays` while readiness has no verdict; nil otherwise. Always > 14, so always plural.
     private var strapStaleDays: Int? {
-        guard readiness.level == .insufficient,
+        guard selectedDayOffset == 0, readiness.level == .insufficient,
               let stale = Baselines.nightsSinceNewestValidNight(dayKeys: repo.days.map(\.day),
                                                                 nightlyHrv: repo.days.map(\.avgHrv),
                                                                 today: Repository.logicalDayKey(Date())),
@@ -2688,6 +2726,11 @@ struct LiquidTodayView: View {
     }
 
     private var synthLine: String {
+        if selectedDayOffset != 0 {
+            return readiness.level == .insufficient
+                ? String(localized: "Not enough readings from this day for a full read.")
+                : String(localized: "On \(TodayView.lastChargeDateFmt(selectedDayKey))") + " · " + (readinessWord ?? "")
+        }
         // #612: when still calibrating BECAUSE the strap stopped delivering nights (connected, but no new
         // night for > staleDays), say so directly instead of "still learning your baseline" — the honest
         // calibrating state with its reason attached.
@@ -2703,9 +2746,10 @@ struct LiquidTodayView: View {
             // `.insufficient` mostly means there is no row for today yet (ReadinessEngine reads only today's
             // row), so "still learning your baseline" was false for anyone with history, every morning before
             // the night synced. A calibrating wearer never sees this line: the night count replaces it.
-            return simpleMode
-                ? String(localized: "Today's readings aren't in yet. They arrive once your strap syncs last night's sleep.")
-                : String(localized: "Still learning your baseline. A few more nights and this fills in.")
+            if displayDay?.totalSleepMin == nil {
+                return String(localized: "Today's readings aren't in yet. They arrive once your strap syncs last night's sleep.")
+            }
+            return String(localized: "Not enough readings from this day for a full read.")
         }
     }
 
@@ -2716,15 +2760,11 @@ struct LiquidTodayView: View {
             : String(localized: "Good evening")
     }
 
-    // Measured strap count ?: imported Apple Health count ?: motion estimate — the same precedence the
-    // detail routing follows below, so the tapped-through source always matches the number shown (#377).
-    private var stepCount: Double? {
-        displayDay?.steps.map(Double.init) ?? importedStepsDay.map(Double.init) ?? stepsEst
-    }
+    private var stepCount: Double? { stepReading?.count }
 
     private var stepsDetailMetric: MetricDescriptor? {
         MetricCatalog.todayStepsMetric(hasMeasuredSteps: displayDay?.steps != nil,
-                                       hasImportedSteps: importedStepsDay != nil)
+                                       hasImportedSteps: stepReading?.imported == true)
     }
 
     private var stepsDetailKey: String { stepsDetailMetric?.key ?? "steps_est" }
@@ -3015,9 +3055,10 @@ private struct HeroScoreCell: View {
     /// The score as VoiceOver should say it, matching the label row's own phrasing.
     private var spokenScore: String {
         guard let score else { return String(localized: "no data yet") }
-        return decimals > 0
+        let number = decimals > 0
             ? String(format: "%.\(decimals)f", locale: AppLanguage.activeLocale, score)
             : String(Int(score.rounded()))
+        return [number, subcaption].compactMap { $0 }.joined(separator: ", ")
     }
 
     var body: some View {
