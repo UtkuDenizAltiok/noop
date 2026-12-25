@@ -30,14 +30,17 @@ launch() {
   xcrun simctl launch --terminate-running-process "$sim" "$bundle" --demo-seed -noop.simpleMode YES "$@"
 }
 shoot() {
-  local delay
-  for delay in "${NOOP_DEMO_WAIT:-8}" 5 10 15; do
+  local delay previous="$NOOP_SHOTS/previous.png" current="$NOOP_SHOTS/$1.png"
+  bash "$tools/sim-shot.sh" "$1" "${NOOP_DEMO_WAIT:-8}" >/dev/null
+  for delay in 3 4 6 10 15; do
+    mv "$current" "$previous"
     bash "$tools/sim-shot.sh" "$1" "$delay" >/dev/null
-    if "$NOOP_SHOTS/demo-frame" "$NOOP_SHOTS/$1.png"; then
-      echo "$NOOP_SHOTS/$1.png"
+    if "$NOOP_SHOTS/demo-frame" "$current" "$previous"; then
+      rm -f "$previous"
+      echo "$current"
       return 0
     fi
-    echo "$1 has no visible content yet" >&2
+    echo "$1 is empty or still changing" >&2
   done
   echo "Inspect $NOOP_SHOTS/$1.png before proceeding" >&2
   return 1

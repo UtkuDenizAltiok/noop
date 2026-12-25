@@ -17,11 +17,19 @@ developer ZIP after a few nights. Keep personal files and their findings private
 [public release procedure](WORKFLOW.md#4-public-builds-for-android-macos-and-iphone) for everyone.
 
 **[Shared testing release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest), 25 Dec.**
-The iPhone IPA is build 443 and the universal Mac ZIP is build 200. Install over the existing app on iPhone
+The iPhone IPA is build 444 and the universal Mac ZIP is build 200. Install over the existing app on iPhone
 with the same Apple ID. Both APKs and Lift Log remain on the same page. Windows runs developer tests only.
-The Apple packages use `a1b60c4a3`. The AltStore entry, main, public tag and release target are at `dadac45fb`.
+The iPhone source is `e3165cf5c`. Mac 200 remains from `a1b60c4a3`. The AltStore entry, main,
+public tag and release target are at `555268659`.
 All five public downloads and the public feed matched the checked files. The in-app update check still targets
 the original project. Use the shared page until both app checks can be migrated and tested.
+
+The [review of seven projects](audits/seven-projects-2026-12-25.md) covers the iPhone step comparison
+and widgets. The phone needs a full interval before a walk can influence calibration. Daily steps are
+still strap-only. Open the app once after updating. Widget pulses expire by receipt time, daily
+scores use the selected date, and pairing alone cannot light the connection indicator.
+A secondhand strap can still inherit the current profile scale. Never overwrite it before checking
+the source, a deliberate manual choice and fresh paired walks. No firmware or live band was tested.
 
 The [permission review](audits/permissions-2026-12-25.md) covers setup, alarms and paused GPS workouts.
 Mac tests run separately from the normal app. Use the [verification procedure](WORKFLOW.md#2-verification)
@@ -54,6 +62,10 @@ a single empty transfer.
    - The older-day issue is now [reproduced](features/steps.md). A blind rescale can corrupt partial days.
      Check strap changes and original factor provenance before any write. Preserve incomplete and imported
      days. Keep daily steps strap-only. Leave walking thresholds unchanged.
+   - [Cycle boundaries](audits/seven-projects-2026-12-25.md#the-same-seven-hours-can-be-treated-differently)
+     can differ from Sleep for an early bedtime. Reproduce with `bash dist/tools/step-window/run.sh --boundaries`
+     after building the night lab. Protect explicit naps, verify ownership of each day and test shift work
+     on both platforms before changing the selector.
 2. **F11, one-decimal parity** (cosmetic): 97 Swift and 80 Kotlin sites print one-decimal figures; at a value just
    under a half (0.15 is stored as 0.1499…) Swift's `%.1f` and Java's `String.format` can print different last
    digits. No score or stored value is affected; the iPhone shows the Swift side. Pair the shared figures, one

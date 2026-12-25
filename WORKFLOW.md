@@ -55,7 +55,9 @@ app targets. For another worktree: `NOOP_REPO=<path> bash dist/tools/verify.sh`.
   For a clean run, use `bash dist/tools/demo-walk.sh iPhone-17e light` or
   `bash dist/tools/demo-walk.sh iPhone-SE-3rd-generation dark` after verification. The tool creates a temporary
   simulator, installs the debug build and saves screenshots locally before removing only that simulator.
-  Inspect every screen. Time of day can gate the check-in. Also check a retained demo store after time away.
+  It compares two captures of the central screen area and retries when content is blank or still moving.
+  Inspect every screen. Stable captures can still show the wrong screen. Time of day can gate the check-in.
+  Also check a retained demo store after time away.
   Keep examples synthetic. A simulator cannot establish how the strap syncs or how accurate its readings are.
 - **Report faithfully:** a failing step is named with its log; a skipped step is said to be skipped.
 

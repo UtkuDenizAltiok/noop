@@ -18,23 +18,24 @@ done in the session after his two weeks of wear, with verification. **This page 
   itself. The motion chip keeps 7 days and answers any span, so minute resolution exists; NOOP deliberately uses
   15-minute windows because single minutes are dominated by edge effects (walk start/stop, the two devices'
   clocks, the strap's history arriving in chunks).
-- **The rule:** once a day when NOOP comes to the front (at most every 20 h; switch "Calibrate steps with my iPhone",
-  on by default), over the last 7 days, each 15-minute window counts only when the phone counted ≥ 500 steps (it was
-  carried while walking, ~5 min at 100/min) **and** the strap counted ≥ 100 ticks in it (worn and walking). The
-  divisor is the median of the windows' ticks-per-step if there are ≥ 8 windows (2 h), the median lies in 0.5–3, and
-  the middle half agrees (IQR ≤ half the median); otherwise nothing changes. It is set when it moves by ≥ 0.02.
+- **When NOOP learns a scale.** With iPhone calibration enabled, foreground runs are at least 20 hours
+  apart. NOOP looks back seven days. Each 15-minute comparison needs ≥ 500 phone steps, ≥ 100 strap
+  ticks and, from build 444, all 901 one-second strap timestamps including both endpoints. These
+  are conditions for comparison. They cannot establish continuous wear or that the phone was carried
+  for the whole interval. At least eight eligible windows are needed. The median ticks per step must
+  be in 0.5–3 and the interquartile range at most half the median. Apply a change of ≥ 0.02.
   Evidence for using the phone as the reference: phone apps −6.7 to +6.2 %, wrist devices −22.7 to −1.5 % of
   observed treadmill steps (Case et al., JAMA 2015;313:625-626). The windows of the last run are kept for the
   developer file (`steps.phoneCalibration.windows`, read by `tools/lab.py`).
 
-## Edge cases checked (28 Nov)
+## Edge cases checked (28 Nov, updated 25 Dec)
 
 | Case | What happens | Verdict |
 |---|---|---|
 | Phone on a table, walking with the strap | phone < 500 steps → window skipped; the walk still counts from the strap | correct |
 | Strap off, phone carried | strap < 100 ticks → skipped | correct |
-| Phone carried for part of a window, then put down | that window's ratio is too high; one of ≥ 8, the median does not move (3 such windows in 15 leave it unchanged); many → the spread check rejects the run, the old divisor stays | robust, fails safe |
-| Strap history not yet synced for a recent window | `strapStepTicks` nil or low → skipped or an outlier | robust; item 2 below makes it exact |
+| Phone carried for part of a window, then put down | A consistent bias can survive the spread check. | Still possible. A complete strap record cannot establish how long the phone was in a pocket. |
+| Strap history has a missing edge or middle | Excluded from the iPhone comparison. Can qualify after a late fill on a subsequent pass. | Daily counts keep the existing strap rules. |
 | Driving or cycling with the phone in a pocket | phones can count false steps, but the strap counts ticks only while it judges walking → usually < 100 → skipped | robust |
 | Arm not swinging (pushing a cart or stroller, carrying bags, treadmill rails) | the wrist under-counts; such windows enter the median like any walk | the wrist's limit: the divisor fits the wearer's usual mix, not each walk |
 | Walking vs running | one divisor for both | acceptable; check on real windows (item 4) |
@@ -50,8 +51,12 @@ done in the session after his two weeks of wear, with verification. **This page 
    Automatic runs still require existing access. No Android change, as Android keeps manual calibration.
 2. **Limit pairing to the active strap's sync progress** (same update). Read its last sample through now
    once. Only compare quarters ending by that timestamp. Use that same device for every pair, with no fallback
-   to another counter. A missing sample history does not start the 20-hour wait. This check covers a missing
-   tail. It cannot prove there are no gaps inside the history. Test the latter before changing any thresholds.
+   to another counter. A missing sample history does not start the 20-hour wait. Build 444 also checks
+   exact coverage inside each interval before admitting a pair. The [interrupted walk experiment](../audits/seven-projects-2026-12-25.md#a-walk-with-a-missing-middle)
+   reproduced a biased result even for eight matching ratios. Full coverage is deliberately strict.
+   A single missing second can defer learning and a source with a lower cadence may never qualify.
+   No daily counting threshold changed. See the [day boundary experiment](../audits/seven-projects-2026-12-25.md#the-same-seven-hours-can-be-treated-differently)
+   before any work on which sleep opens a step cycle.
 3. **Older days can keep the earlier factor** (14 Dec, code trace). A change of 0.02 in the divisor is an
    absolute change and can mean different percentages. The [26-day experiment](../audits/morning-evidence-2026-12-25.md#why-a-step-recalibration-cannot-safely-rewrite-every-old-day)
    reproduced the difference on 25 Dec. The isolated preview fixed three synthetic daily totals with a

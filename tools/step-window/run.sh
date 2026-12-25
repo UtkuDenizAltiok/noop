@@ -5,7 +5,25 @@ cache="$HOME/Library/Caches/noop-handbook/night-lab/.build"
 r="$cache/release"
 work=$(mktemp -d "$cache/step-window.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-python3.12 -I - "$work/Current.swift" <<'PY'
+if [[ "${1:-}" == --boundaries ]]; then
+    sources=("$(dirname "$0")/boundaries.swift")
+    shift
+elif [[ "${1:-}" == --coverage && $# == 1 ]]; then
+    sources=("$work/Pair.swift" "$(dirname "$0")/coverage.swift" StrandiOSShared/{WidgetSnapshot,HrTrace,StressTrace}.swift)
+    shift
+    python3.12 -I - "$work/Pair.swift" <<'PYPAIR'
+from pathlib import Path
+import sys
+
+source = Path("Strand/Data/StepCalibration.swift").read_text()
+start = source.index("enum StepCalibration {")
+end = source.index("    /// The last stored result", start)
+Path(sys.argv[1]).write_text("import Foundation\nimport StrandAnalytics\nimport WhoopProtocol\n" +
+                            source[start:end] + "}\n")
+PYPAIR
+else
+    sources=("$work/Current.swift" "$(dirname "$0")/main.swift")
+    python3.12 -I - "$work/Current.swift" <<'PY'
 from pathlib import Path
 import re, sys
 
@@ -24,7 +42,8 @@ Path(sys.argv[1]).write_text("import Foundation\nimport StrandAnalytics\n" + cal
     f"let window = {days}\nfunc workoutCount(ticks: Int, profile: UserProfile) -> Int " +
     "{\n" + line + "\n    return scaled\n}\n")
 PY
+fi
 swiftc -parse-as-library -O -I "$r" -I "$cache/checkouts/GRDB.swift/Sources/CSQLite" \
-    "$work/Current.swift" "$(dirname "$0")/main.swift" "$r"/{WhoopProtocol,StrandAnalytics,WhoopStore,OuraProtocol,GRDB}.o \
+    "${sources[@]}" "$r"/{WhoopProtocol,StrandAnalytics,WhoopStore,OuraProtocol,GRDB}.o \
     -lsqlite3 -o "$work/check"
 TZ=UTC "$work/check" "$@"

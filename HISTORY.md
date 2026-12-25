@@ -1,5 +1,15 @@
 # History
 
+- **25 Dec — complete walks and dated iPhone widgets.** [The seven-project review](audits/seven-projects-2026-12-25.md)
+  led to build 444, with iPhone source `e3165cf5c` and the [shared release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)
+  at `555268659`. An interrupted quarter cannot train the iPhone step scale. Widgets distinguish receipt,
+  score day and connection. The demo tool retries changing frames. Checked Simple mode on a temporary
+  iPhone 17e, 86,400 timeline starts and six walks with every missing, duplicated and restored timestamp.
+  Release verification passed 5,817 tests with three skips. Separate reproductions for earlier step scales,
+  edited sleep vitals and disagreement between sleep and step-day boundaries stay open. Both workflow requests
+  returned HTTP 422. Verified all five public downloads and the AltStore source. The Mac 200 ZIP, both APKs
+  and Lift Log kept their IDs and bytes. Removed the temporary simulators and generated build products.
+
 - **25 Dec — permission choices and interrupted routes.** [The shared testing release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)
   advanced to `dadac45fb`. Shipped iPhone 443 and universal Mac 200 from `a1b60c4a3`. Setup allows a
   separate choice about notifications. Reopening the app or reconnecting cannot prompt for alarm alerts.
