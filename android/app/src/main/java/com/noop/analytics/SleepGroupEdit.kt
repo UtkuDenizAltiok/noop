@@ -71,6 +71,9 @@ object SleepGroupEdit {
                 endTs = end,
                 userEdited = true,
                 stagesJSON = reclipped ?: frag.stagesJSON,
+                efficiency = frag.efficiency.takeUnless { frag.deviceId.endsWith("-noop") },
+                restingHr = frag.restingHr.takeUnless { frag.deviceId.endsWith("-noop") },
+                avgHrv = frag.avgHrv.takeUnless { frag.deviceId.endsWith("-noop") },
             )
         }
         return Plan(clipped, dropped)

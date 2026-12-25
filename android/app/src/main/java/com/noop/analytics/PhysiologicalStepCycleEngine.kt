@@ -81,7 +81,7 @@ internal object PhysiologicalStepCycleEngine {
 
         for (res in scoredNights) {
             val dayEdits = editedRowsByDay[res.daily.day].orEmpty()
-            val editsByDetectedStart = dayEdits.associateBy { it.startTs }
+            val editsByDetectedStart = dayEdits.associateBy { it.effectiveStartTs }
             val detectedStarts = res.sleepSessions.mapTo(HashSet()) { it.start }
             val blocks = buildList {
                 for (session in res.sleepSessions) {
@@ -95,13 +95,13 @@ internal object PhysiologicalStepCycleEngine {
                         PhysiologicalSteps.SleepBlock(
                             onset = session.start,
                             end = edit?.endTs ?: session.end,
-                            id = session.start.toString(),
+                            id = (edit?.startTs ?: session.start).toString(),
                             editedOnset = edit?.effectiveStartTs,
                         ),
                     )
                 }
                 for (edit in dayEdits) {
-                    if (edit.startTs !in detectedStarts) {
+                    if (edit.effectiveStartTs !in detectedStarts) {
                         add(
                             PhysiologicalSteps.SleepBlock(
                                 onset = edit.startTs,

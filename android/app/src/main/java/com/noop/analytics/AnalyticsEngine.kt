@@ -438,6 +438,7 @@ object AnalyticsEngine {
         // survives. Each provided session's nightly restingHR/avgHRV is re-derived here from this day's hr/rr
         // when the stored row carried none. Default empty (every WHOOP / pure caller) = motion-only path.
         providedSleep: List<DetectedSleep> = emptyList(),
+        correctedSleep: List<com.noop.data.SleepSession> = emptyList(),
         // Sleep & Rest test-mode trace sink (E11). null = byte-identical default. When non-null the gate
         // trace from detectSleep and the Rest sub-score line are forwarded line-by-line. Mirrors Swift.
         traceSink: ((String) -> Unit)? = null,
@@ -517,7 +518,35 @@ object AnalyticsEngine {
         }
         // Sessions attributed to `day` = those whose end falls on `day` (LOCAL day, #277). `day` is
         // the caller's local-day key; attribute by the same offset so the bucket and the key agree.
-        val matched = allSessions.filter { tsInDay(it.end) }
+        // A correction replaces its old twin even across midnight. Calculate all downstream
+        // numbers over the corrected interval. Manual naps have no adjusted start.
+        val timed = correctedSleep.filter {
+            it.userEdited && it.startTsAdjusted != null && it.endTs > it.effectiveStartTs
+        }
+        val matched = if (timed.isEmpty()) {
+            allSessions.filter { tsInDay(it.end) }
+        } else {
+            val kept = allSessions.filter { session ->
+                tsInDay(session.end) && timed.none { row ->
+                    row.startTs == session.start ||
+                        (row.effectiveStartTs < session.end && session.start < row.endTs)
+                }
+            }
+            val sortedRR = rr.sortedBy { it.ts }
+            val corrected = timed.filter { tsInDay(it.endTs) }.map { row ->
+                val start = row.effectiveStartTs
+                val end = row.endTs
+                val stages = decodeStages(row.stagesJSON)
+                val efficiency = SleepStageTotals.minutes(row.stagesJSON)
+                    ?.let { if (it.inBed > 0) it.asleep / it.inBed else null } ?: 0.0
+                val previous = allSessions.firstOrNull { it.start == row.startTs }
+                DetectedSleep(start = start, end = end, efficiency = efficiency, stages = stages,
+                    restingHR = SleepStager.sessionRestingHR(start, end, hr),
+                    avgHRV = SleepStager.sessionAvgHRV(start, end, sortedRR),
+                    hrOnly = previous?.hrOnly ?: false)
+            }
+            (kept + corrected).sortedBy { it.start }
+        }
 
         // ── The day's MAIN night (#525) ───────────────────────────────────────
         // A day can hold an overnight AND a daytime nap (both end on `day`, so both are in `matched`).
@@ -629,9 +658,8 @@ object AnalyticsEngine {
         // mean. Choosing the session first preserves #2358's nap protection; a shorter nap must not
         // supply the daily RHR when the main night has no HR. #804's device-provided value still wins.
         val primarySession = physiologySessions.maxByOrNull { it.end - it.start }
-        val providedPrimaryRHR = primarySession
-            ?.let { p -> providedSleep.firstOrNull { it.start == p.start && it.end == p.end }?.restingHR }
-        val restingHRDaily: Int? = providedPrimaryRHR ?: primarySession?.restingHR
+        // Device values were retained during enrichment. A correction supersedes the old reading.
+        val restingHRDaily = primarySession?.restingHR
         // Daily avg HRV = in-bed-weighted mean of per-session avg HRV.
         val avgHRVDaily: Double? = if (deepHrvWindow) {
             // #141: WHOOP-style HRV — pool RMSSD over DEEP-stage 5-min windows only (slow-wave sleep),

@@ -298,9 +298,28 @@ extension WhoopStore {
         try syncWrite { db in
             try db.execute(sql: """
                 UPDATE sleepSession
-                SET startTsAdjusted = ?, endTs = ?, stagesJSON = COALESCE(?, stagesJSON), userEdited = 1
+                SET startTsAdjusted = ?, endTs = ?, stagesJSON = COALESCE(?, stagesJSON), userEdited = 1,
+                    restingHr = CASE WHEN ? THEN NULL ELSE restingHr END,
+                    avgHrv = CASE WHEN ? THEN NULL ELSE avgHrv END,
+                    efficiency = CASE WHEN ? THEN NULL ELSE efficiency END
                 WHERE deviceId = ? AND startTs = ?
-                """, arguments: [newStartTs, newEndTs, stagesJSON, deviceId, detectedStartTs])
+                """, arguments: [newStartTs, newEndTs, stagesJSON, deviceId.hasSuffix("-noop"),
+                                  deviceId.hasSuffix("-noop"), deviceId.hasSuffix("-noop"), deviceId, detectedStartTs])
+            return db.changesCount
+        }
+    }
+
+    /// Save a fresh calculation only while the same correction still owns this immutable key.
+    /// Missing data clears a stale result. A second edit or a deletion during analysis wins.
+    @discardableResult
+    public func updateEditedSleepVitals(deviceId: String, detectedStartTs: Int, start: Int, end: Int,
+                                        efficiency: Double?, restingHr: Int?, avgHrv: Double?) async throws -> Int {
+        guard deviceId.hasSuffix("-noop") else { return 0 }
+        return try syncWrite { db in
+            try db.execute(sql: """
+                UPDATE sleepSession SET efficiency = ?, restingHr = ?, avgHrv = ?
+                WHERE deviceId = ? AND startTs = ? AND userEdited = 1 AND startTsAdjusted = ? AND endTs = ?
+                """, arguments: [efficiency, restingHr, avgHrv, deviceId, detectedStartTs, start, end])
             return db.changesCount
         }
     }

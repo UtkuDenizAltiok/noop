@@ -111,19 +111,19 @@ import WhoopStore
         var sleepContexts: [SleepSession] = []
         for night in nights {
             let dayEdits = editsByDay[night.daily.day] ?? []
-            let edits = Dictionary(dayEdits.map { ($0.startTs, $0) }, uniquingKeysWith: { first, _ in first })
+            let edits = Dictionary(dayEdits.map { ($0.effectiveStartTs, $0) }, uniquingKeysWith: { first, _ in first })
             let detectedStarts = Set(night.sleeps.map(\.startTs))
             var blocks: [PhysiologicalSteps.SleepBlock] = []
             for row in night.sleeps {
                 let edit = edits[row.startTs]
                 let start = edit?.effectiveStartTs ?? row.effectiveStartTs
                 let end = edit?.endTs ?? row.endTs
-                blocks.append(.init(onset: row.startTs, end: end, id: String(row.startTs), editedOnset: start))
+                blocks.append(.init(onset: row.startTs, end: end, id: String(edit?.startTs ?? row.startTs), editedOnset: start))
                 sleepContexts.append(SleepSession(start: start, end: end,
                     efficiency: row.efficiency ?? 0, stages: AnalyticsEngine.decodeStages(row.stagesJSON),
                     restingHR: row.restingHr, avgHRV: row.avgHrv))
             }
-            for edit in dayEdits where !detectedStarts.contains(edit.startTs) {
+            for edit in dayEdits where !detectedStarts.contains(edit.effectiveStartTs) {
                 blocks.append(.init(onset: edit.startTs, end: edit.endTs,
                     id: "manual:\(edit.startTs)", editedOnset: edit.startTsAdjusted, kind: .nap))
                 sleepContexts.append(SleepSession(start: edit.effectiveStartTs, end: edit.endTs,

@@ -40,8 +40,8 @@ object PhysiologicalSteps {
 
 
     /**
-     * Apply the same user-visible main-vs-nap shape used by the sleep surfaces: only the canonical overnight
-     * group can be MAIN, it must total at least three hours, and every other/twinless-explicit block is NAP.
+     * Keep the three-hour floor. Include early nights reaching local midnight and daytime sleep
+     * aligned with a learned schedule. A recorded nap never competes for a boundary.
      */
     fun classifyForCycle(
         blocks: List<SleepBlock>,
@@ -63,9 +63,15 @@ object PhysiologicalSteps {
             val eligible = SleepStageTotals.bridgedNightGroups(selectableNightBlocks, tzOffsetSeconds)
                 .filter { group ->
                     val total = group.indices.sumOf { i -> selectableNightBlocks[i].durationS.coerceAtLeast(0L) }
-                    val onset = group.indices.minOfOrNull { selectableNightBlocks[it].start }
-                    total >= MIN_MAIN_SLEEP_SECONDS && onset != null &&
-                        SleepStageTotals.isOvernightOnset(onset, tzOffsetSeconds)
+                    if (total < MIN_MAIN_SLEEP_SECONDS) return@filter false
+                    val onset = group.indices.minOf { selectableNightBlocks[it].start }
+                    val end = group.indices.maxOf { selectableNightBlocks[it].end }
+                    val local = SleepStageTotals.localSecOfDay(onset, tzOffsetSeconds)
+                    if (SleepStageTotals.isOvernightOnset(onset, tzOffsetSeconds) ||
+                        end - onset >= 86_400L - local) return@filter true
+                    val usual = habitualMidsleepSec ?: return@filter false
+                    val mid = SleepStageTotals.localSecOfDay(onset + (end - onset) / 2, tzOffsetSeconds)
+                    SleepStageTotals.circularDistanceSec(mid, usual) <= SleepStageTotals.ALIGNMENT_FULL_WINDOW_SEC
                 }
                 .flatMap { it.indices }
                 .distinct()

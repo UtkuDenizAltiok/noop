@@ -429,6 +429,15 @@ interface WhoopDao : DeviceRegistryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSleepSession(row: SleepSession): Long
 
+    /** Compare both bounds before saving. A second edit or deletion wins over an older calculation. */
+    @Query(
+        "UPDATE sleepSession SET efficiency = :efficiency, restingHr = :restingHr, avgHrv = :avgHrv " +
+            "WHERE deviceId = :deviceId AND startTs = :detectedStartTs AND userEdited = 1 " +
+            "AND startTsAdjusted = :start AND endTs = :end"
+    )
+    suspend fun updateEditedSleepVitals(deviceId: String, detectedStartTs: Long, start: Long, end: Long,
+                                        efficiency: Double?, restingHr: Int?, avgHrv: Double?): Int
+
     /**
      * Replace ONLY the stage breakdown of an already user-edited night, leaving the corrected
      * bed/wake bounds (startTsAdjusted/endTs) and the userEdited flag untouched. Port of iOS

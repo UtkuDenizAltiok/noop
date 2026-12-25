@@ -197,6 +197,50 @@ final class IntelligenceRRSourceTests: XCTestCase {
         return (day, hr, rr)
     }
 
+    func testCorrectedNightUsesNewBoundsBeforeAndAfterLateRREvenWithAnotherActiveStrap() async throws {
+        try await withPreferences {
+            let store = try await WhoopStore.inMemory()
+            let registry = DeviceRegistryStore(dbQueue: store.registryWriter)
+            try register(registry, canonicalModel: "WHOOP")
+            let input = night(), source = canonical + "-noop"
+            let start = try XCTUnwrap(input.hr.last?.ts) + 1 - 8 * 3600
+            let end = start + 8 * 3600, a = start + 3600, b = end - 3600
+            let stages = try JSONEncoder().encode([StageSegment(start: a, end: b, stage: "light")])
+            let row = CachedSleepSession(startTs: start, endTs: end, efficiency: 1,
+                restingHr: 40, avgHrv: 99, stagesJSON: nil)
+            try await store.upsertSleepSessions([row], deviceId: source)
+            _ = try await store.insert(Streams(hr: input.hr), deviceId: canonical)
+            let repo = Repository(deviceId: canonical)
+            repo.setStoreForTesting(store)
+            repo.adoptActiveDeviceId(active)
+            let engine = IntelligenceEngine(repo: repo, profile: ProfileStore(), deviceId: canonical)
+            try await store.applySleepEdit(deviceId: source, detectedStartTs: start, newStartTs: a,
+                newEndTs: b, stagesJSON: String(decoding: stages, as: UTF8.self))
+            for pass in 0...2 {
+                if pass == 1 {
+                    let rr = input.rr.filter { $0.ts >= a && $0.ts < b }.map {
+                        RRInterval(ts: $0.ts, rrMs: $0.rrMs, srcChannel: .whoop5Historical)
+                    }
+                    _ = try await store.insert(Streams(rr: rr), deviceId: canonical)
+                }
+                await engine.analyzeRecent(maxDays: 2, force: true)
+                let rows = try await store.sleepSessions(deviceId: source, from: start, to: end + 1, limit: 50)
+                let edited = try XCTUnwrap(rows.first { $0.startTs == start })
+                let metrics = try await store.dailyMetrics(deviceId: source, from: input.day, to: input.day)
+                let daily = try XCTUnwrap(metrics.first)
+                XCTAssertEqual(rows.filter { $0.effectiveStartTs < b && $0.endTs > a }.count, 1)
+                XCTAssertEqual(edited.effectiveStartTs, a)
+                XCTAssertEqual(edited.endTs, b)
+                XCTAssertTrue(edited.userEdited)
+                XCTAssertEqual(daily.restingHr, edited.restingHr)
+                XCTAssertNotNil(edited.restingHr)
+                XCTAssertEqual(daily.avgHrv, edited.avgHrv)
+                if pass == 0 { XCTAssertNil(edited.avgHrv) }
+                else { XCTAssertEqual(edited.avgHrv ?? 0, 32, accuracy: 0.01) }
+            }
+        }
+    }
+
     func testNightlyScoringRejectsLegacyAliasAndRecomputesAfterZeroInsertPromotion() async throws {
         try await withPreferences {
             let store = try await WhoopStore.inMemory()

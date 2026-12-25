@@ -943,6 +943,9 @@ class WhoopRepository(
                 endTs = safeEndTs,
                 userEdited = true,
                 stagesJSON = reclipped ?: session.stagesJSON,
+                efficiency = session.efficiency.takeUnless { session.deviceId.endsWith("-noop") },
+                restingHr = session.restingHr.takeUnless { session.deviceId.endsWith("-noop") },
+                avgHrv = session.avgHrv.takeUnless { session.deviceId.endsWith("-noop") },
             )),
         )
     }
@@ -1134,6 +1137,13 @@ class WhoopRepository(
         }
         return if (total > 0 && asleep > 0) asleep / total else null
     }
+
+    /** Keep imported summaries separate even when their timestamps match. */
+    suspend fun updateEditedSleepVitals(deviceId: String, detectedStartTs: Long, start: Long, end: Long,
+                                        efficiency: Double?, restingHr: Int?, avgHrv: Double?): Int =
+        if (deviceId.endsWith("-noop")) {
+            dao.updateEditedSleepVitals(deviceId, detectedStartTs, start, end, efficiency, restingHr, avgHrv)
+        } else 0
 
     /** Narrow stages-ONLY write for the post-sync self-heal (port of iOS PR #449
      *  MetricsCache.updateSleepStages, driven by [com.noop.analytics.SleepStageHealer]). Replaces a

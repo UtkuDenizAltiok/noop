@@ -936,6 +936,18 @@ object IntelligenceEngine {
         // one scoring pass, and the Swift twin reads `TimeZone.current` at each call for the same reason
         // it is cheap there.
         val dayWindowSkewZoneRules = java.time.ZoneId.systemDefault().rules
+        // Heal before calculating any nightly input to Charge or the next baseline.
+        val windowStart = nowSeconds - maxDays.toLong() * SECONDS_PER_DAY - StreamReadCap.LOOKBACK_SECONDS
+        val editedRows = SleepStageHealer.selfHealEditedStages(
+            repo = repo,
+            computedDeviceId = computedId,
+            strapDeviceId = importedDeviceId,
+            windowStart = windowStart,
+            windowEnd = nowSeconds,
+            useExperimentalSleepV2 = useExperimentalSleepV2,
+            useMotionAwareWake = useMotionAwareWake,
+        )
+        val corrections = editedRows.filter { it.startTsAdjusted != null && it.effectiveStartTs < it.endTs }
         for (offset in 0 until maxDays) {
             val dayStart = nowLocalMidnight - offset * SECONDS_PER_DAY
             val day = AnalyticsEngine.dayString(dayStart, tzOffsetSeconds)
@@ -988,7 +1000,11 @@ object IntelligenceEngine {
             // UN-coalesced registered WHOOP family (null for a ring/import/unknown → never cached; a ring's
             // providedSleep could change a day without an HR move), memoised per owner. WHOOP4 and WHOOP5 are
             // both cacheable. Mirrors the Swift gate's inline DeviceFamily.forRegistryDevice.
-            val cacheOwnerFamily: DeviceFamily? = if (dayCacheEligible) {
+            val sleepEdits = corrections.filter {
+                (it.endTs >= from && it.effectiveStartTs <= to) || it.startTs in from..to
+            }
+            if (sleepEdits.isNotEmpty()) dayScanCache.remove(day)
+            val cacheOwnerFamily: DeviceFamily? = if (dayCacheEligible && sleepEdits.isEmpty()) {
                 if (!cacheFamilyByOwner.containsKey(owner)) {
                     cacheFamilyByOwner[owner] = ownerSource?.registeredWhoopFamily(owner)
                 }
@@ -1244,6 +1260,7 @@ object IntelligenceEngine {
                 useMotionAwareWake = useMotionAwareWake,
                 // #804 Fix A: the owner's own device-provided hypnogram (empty for WHOOP/non-ring days).
                 providedSleep = providedSleep,
+                correctedSleep = sleepEdits,
                 // Sleep & Rest test mode (Test Centre E5): thread the trace sink straight through. null (the
                 // default) keeps analyzeDay's byte-identical untraced path; when the caller passed a non-null
                 // sink (mode on), detectSleep's gate trace + the Rest sub-score line route to the .sleep-tagged
@@ -1634,7 +1651,6 @@ object IntelligenceEngine {
         // the cross-source duplicate (#107): the strap source carries imported WHOOP rows AND manual /
         // re-labelled rows (both under [importedDeviceId]); apple-health / health-connect carry Health
         // imports , a detected bout overlapping ANY of them is skipped below.
-        val windowStart = nowSeconds - maxDays.toLong() * SECONDS_PER_DAY - StreamReadCap.LOOKBACK_SECONDS
         val realWorkouts = repo.workouts(importedDeviceId, windowStart, nowSeconds) +
             repo.workouts("apple-health", windowStart, nowSeconds) +
             repo.workouts("health-connect", windowStart, nowSeconds)
@@ -1656,32 +1672,6 @@ object IntelligenceEngine {
         // dashboard Rest score reflects the new composite, not raw efficiency. Swift parity.
         val restRows = ArrayList<MetricSeriesRow>()
 
-        // User-corrected sleep windows for the COMPUTED source over the recompute window. They override
-        // the detected sleep when scoring a day's sleep aggregates (so Rest + recovery honor the edit,
-        // not just the Sleep tab's session view) AND gate the sleepRows upsert below (so a re-detected
-        // night can't re-insert over the edit). Mirrors iOS IntelligenceEngine editsByStart /
-        // sleepEditedDaily / cachedSleepKept. SCOPE (#318/PR #395): COMPUTED ("-noop") source only , an
-        // edit to an IMPORTED (WHOOP-export) night updates the displayed session, but its dashboard
-        // recovery/performance come verbatim from the export and are NOT recomputed here. Same honest
-        // scope as iOS. Keyed by the IMMUTABLE detected `startTs` (never `effectiveStartTs`), so an
-        // edited block lands exactly on its detected twin.
-        //
-        // Self-heal any night edited before its raw streams synced (port of iOS PR #449, see
-        // [SleepStageHealer.selfHealEditedStages]): re-derive stages from the now-available raw over the
-        // night's LOCKED bounds, rewrite the stage breakdown ONLY (userEdited=1 rows, bounds untouched),
-        // and return the refreshed edited rows so `editsByStart` below carries the REAL staging into the
-        // daily aggregate this same pass. A no-op for nights already staged from raw (idempotent) and for
-        // imported nights (raw never dense). MUST run before `editsByStart` so healed stages flow into
-        // Rest/recovery this run. Raw streams are read under the STRAP id; edited rows under COMPUTED.
-        val editedRows = SleepStageHealer.selfHealEditedStages(
-            repo = repo,
-            computedDeviceId = computedId,
-            strapDeviceId = importedDeviceId,
-            windowStart = windowStart,
-            windowEnd = nowSeconds,
-            useExperimentalSleepV2 = useExperimentalSleepV2,
-            useMotionAwareWake = useMotionAwareWake,
-        )
         // #299: [editsByStart] / [editOnsetByStart] are now built PER DAY inside the scoring loop (scoped to
         // the day each edit belongs to), NOT window-wide here. sleepEditedDaily folds any edited row that
         // isn't a twin of THIS day's detected sessions in as a "manual" block, so a window-wide edit set let
@@ -2031,7 +2021,19 @@ object IntelligenceEngine {
         // the JVM-tested twin of Swift's DismissedSleepSpans.
         val dismissedWindows = repo.dismissedSleeps(importedDeviceId).map { it.startTs to it.endTs }
         val skipWindows = editedWindows + dismissedWindows
+        for (edit in corrections) {
+            val fresh = sleepRows.firstOrNull {
+                it.startTs == edit.effectiveStartTs && it.endTs == edit.endTs
+            } ?: continue
+            if (fresh.restingHr != edit.restingHr || fresh.avgHrv != edit.avgHrv ||
+                fresh.efficiency != edit.efficiency) {
+                repo.updateEditedSleepVitals(computedId, edit.startTs, fresh.startTs, fresh.endTs,
+                    fresh.efficiency, fresh.restingHr, fresh.avgHrv)
+            }
+        }
+        val editedKeys = corrections.mapTo(HashSet()) { it.startTs }
         val sleepKept = DismissedSleepGuard.keeping(sleepRows, skipWindows) { it.startTs to it.endTs }
+            .filterNot { it.startTs in editedKeys }
         IntelligencePersistence.persistDetectedSleepDetails(repo, computedId, sleepKept, scoredNights)
         val keptStarts = sleepKept.map { it.startTs }.toHashSet()
         // ── Overlap-aware banked-sleep heal (#899) ────────────────────────────────────────────────────
@@ -2682,8 +2684,8 @@ object IntelligenceEngine {
         computedId: String,
         metricRows: MutableList<MetricSeriesRow>,
     ): DailyMetric {
-        val editsByStart = edits.associate { it.startTs to it.stagesJSON }
-        val onsetByStart = edits.associate { it.startTs to it.effectiveStartTs }
+        val editsByStart = edits.associate { it.effectiveStartTs to it.stagesJSON }
+        val onsetByStart = edits.associate { it.effectiveStartTs to it.effectiveStartTs }
         val edited = sleepEditedDaily(
             result.daily, result.sleepSessions, editsByStart, onsetByStart,
             tzOffsetSeconds, habitualMidsleepSec,

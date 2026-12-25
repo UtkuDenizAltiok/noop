@@ -1830,7 +1830,9 @@ final class Repository: ObservableObject {
     /// imported night (raw never dense) is left untouched (`restageFromRaw` returns nil). Reads/writes the
     /// COMPUTED source , the same one `analyzeRecent` reads edited rows from. Returns the (possibly
     /// refreshed) edited rows so the caller recomputes daily aggregates from the corrected stages.
-    func selfHealEditedStages(from windowStart: Int, to windowEnd: Int) async -> [CachedSleepSession] {
+    func selfHealEditedStages(from windowStart: Int, to windowEnd: Int,
+                              computedSource: String? = nil) async -> [CachedSleepSession] {
+        let computedDeviceId = computedSource ?? self.computedDeviceId
         guard let store = await ensureStore() else { return [] }
         func editedRows() async -> [CachedSleepSession] {
             ((try? await store.sleepSessions(deviceId: computedDeviceId, from: windowStart,

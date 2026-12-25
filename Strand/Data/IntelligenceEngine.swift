@@ -1027,6 +1027,10 @@ final class IntelligenceEngine: ObservableObject {
         // Bind `deviceId` (a MainActor instance `let`) to a local Sendable `String` so the @Sendable
         // detached closure captures the VALUE, never `self` (which would be an isolation violation).
         let ownerFallbackId = deviceId
+        let windowStart = now - maxDays * 86_400 - StreamReadCap.lookbackSeconds
+        // Read computed edits before the first pass, so Charge baselines see the same intervals as Rest.
+        let editedRows = await repo.selfHealEditedStages(from: windowStart, to: now, computedSource: computedId)
+        let corrections = editedRows.filter { $0.startTsAdjusted != nil && $0.effectiveStartTs < $0.endTs }
         // Sleep & Rest test mode (E5): read the zero-cost gate ONCE here (a single Bool) and capture it
         // into the detached loop. When false (the default), no per-day trace sink is built and analyzeDay
         // runs its byte-identical default path. When true, each day collects its gate-trace + Rest line,
@@ -1245,7 +1249,12 @@ final class IntelligenceEngine: ObservableObject {
                 // baselines1/toggles) already dropped the whole cache above on change. A miss falls straight
                 // through to the identical full path.
                 var dayCacheKey: String? = nil
-                if dayCacheEligible,
+                // HR-only fingerprints cannot see changed bounds, healed stages or late beats.
+                let sleepEdits = corrections.filter {
+                    ($0.endTs >= from && $0.effectiveStartTs <= to) || ($0.startTs >= from && $0.startTs <= to)
+                }
+                if !sleepEdits.isEmpty { dayScanCacheLocal.removeValue(forKey: day) }
+                if dayCacheEligible, sleepEdits.isEmpty,
                    let ownerFamily = DeviceFamily.forRegistryDevice(
                         model: regDevices.first(where: { $0.id == owner })?.model,
                         brand: regDevices.first(where: { $0.id == owner })?.brand) {
@@ -1557,6 +1566,7 @@ final class IntelligenceEngine: ObservableObject {
                                                      // #804 Fix A: the owner's own device-provided hypnogram
                                                      // (empty for WHOOP / non-ring days → default path).
                                                      providedSleep: providedSleep,
+                                                     correctedSleep: sleepEdits,
                                                      traceSink: traceSink,
                                                      hrvTraceSink: hrvTraceSink,
                                                      // Per-window HRV detail ONLY for the most-recent night
@@ -2100,7 +2110,6 @@ final class IntelligenceEngine: ObservableObject {
         // re-labelled rows (both written under `deviceId`), and apple-health carries Health imports ,
         // a detected bout overlapping ANY of them is skipped below. Port of the Android dedup block.
         // (`computedId` is bound once above, before the off-actor scan loop.)
-        let windowStart = now - maxDays * 86_400 - StreamReadCap.lookbackSeconds
         var realWorkouts = (try? await store.workouts(deviceId: deviceId, from: windowStart,
                                                        to: now, limit: 100_000)) ?? []
         realWorkouts += (try? await store.workouts(deviceId: "apple-health", from: windowStart,
@@ -2121,19 +2130,6 @@ final class IntelligenceEngine: ObservableObject {
         // Rest composite (0–100) per computed night, persisted as the `sleep_performance` metric
         // series so the dashboard's Rest score reflects the new composite, not raw efficiency.
         var restPoints: [MetricPoint] = []
-        // User-corrected sleep windows override the detected sleep when scoring a day's sleep aggregates,
-        // so Rest + recovery honor the edit , not just the Sleep tab's session view. An edited block
-        // substitutes its detected twin (matched by the stable detected startTs) before totals recompute.
-        // Scope (#318): this only covers the COMPUTED ("-noop") source , the days noop scores itself. An
-        // edit to an IMPORTED (WHOOP-export) night updates the displayed session, but its dashboard
-        // recovery/performance come verbatim from the export and are NOT recomputed here (we don't
-        // reproduce WHOOP's cloud scoring). That's an accepted limitation, documented on the PR.
-        // Self-heal any night edited before its raw streams synced (see `Repository.selfHealEditedStages`):
-        // re-derive stages from the now-available raw over the night's locked bounds, then return the
-        // refreshed rows so the daily aggregate below scores the corrected breakdown. A no-op for nights
-        // already staged from raw (idempotent) and for imported nights (raw never dense). This MUST run
-        // before the scoring loop so the healed stages flow into Rest/recovery this same pass.
-        let editedRows = await repo.selfHealEditedStages(from: windowStart, to: now)
         var cycleCandidates: [(owner: String, priority: Int)] = regDevices
             .map { device in
                 let priority: Int
@@ -2228,7 +2224,7 @@ final class IntelligenceEngine: ObservableObject {
             // right key. Filtering here keeps a single-night edit overriding only its OWN night instead of
             // every night. `effectiveStartTs` (the #318 user-corrected onset) is preserved on the row.
             let dayEditedRows = Self.editedRowsForDay(editedRows, day: night.daily.day, tzOffsetSeconds: tzOffset)
-            let editsByStart = Dictionary(dayEditedRows.map { ($0.startTs, $0) }, uniquingKeysWith: { a, _ in a })
+            let editsByStart = Dictionary(dayEditedRows.map { ($0.effectiveStartTs, $0) }, uniquingKeysWith: { a, _ in a })
             var daily = sleepEditedDaily(night.daily, detected: night.cachedSleep, editsByStart: editsByStart,
                                          habitualMidsleepSec: habitualMidsleepSec)
             daily = DayCycleIntelligenceIntegration.applying(physiologicalSteps, to: daily)
@@ -2886,10 +2882,20 @@ final class IntelligenceEngine: ObservableObject {
         // because a re-detected onset drifts as more raw data arrives. (Android twin: dismissedWindows.)
         let dismissedWindows = repo.dismissedSleepWindows()
         let skipWindows = editedWindows + dismissedWindows
+        let editedKeys = Set(corrections.map(\.startTs))
         let cachedSleepKept = cachedSleep.filter { s in
-            !skipWindows.contains { s.startTs < $0.end && $0.start < s.endTs }   // time-overlap test
+            !editedKeys.contains(s.startTs) && !skipWindows.contains { s.startTs < $0.end && $0.start < s.endTs }   // time-overlap test
         }
         do {
+            for edit in corrections {
+                guard let fresh = cachedSleep.first(where: {
+                    $0.startTs == edit.effectiveStartTs && $0.endTs == edit.endTs
+                }), fresh.restingHr != edit.restingHr || fresh.avgHrv != edit.avgHrv
+                    || fresh.efficiency != edit.efficiency else { continue }
+                try await store.updateEditedSleepVitals(deviceId: computedId, detectedStartTs: edit.startTs,
+                    start: fresh.startTs, end: fresh.endTs, efficiency: fresh.efficiency,
+                    restingHr: fresh.restingHr, avgHrv: fresh.avgHrv)
+            }
             if !cachedSleepKept.isEmpty {
                 _ = try await store.upsertSleepSessions(cachedSleepKept, deviceId: computedId)
             }

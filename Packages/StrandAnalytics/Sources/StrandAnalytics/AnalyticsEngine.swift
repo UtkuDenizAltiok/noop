@@ -498,6 +498,7 @@ public enum AnalyticsEngine {
                                   // RHR/HRV light up. Default `[]` (every WHOOP / pure-function caller) keeps
                                   // the byte-identical motion-only path.
                                   providedSleep: [SleepSession] = [],
+                                  correctedSleep: [CachedSleepSession] = [],
                                   // Sleep PROVENANCE for the per-day sleep trace (CAPTURE-C / #799). The
                                   // measured BLE path is `.measured` (the default); the caller passes
                                   // `.imported(...)` when a previously-imported sleep row WON the daily merge,
@@ -589,7 +590,36 @@ public enum AnalyticsEngine {
         }
         // Sessions attributed to `day` = those whose end falls on `day` (LOCAL day, #277). `day` is
         // the caller's local-day key; attribute by the same offset so the bucket and the key agree.
-        let matched = allSessions.filter { tsInDay($0.end) }
+        // Use the corrected interval before any nightly metric, baseline or confidence is calculated.
+        // An edit can move a wake over midnight. Suppress its old twin on either date, but only
+        // insert the new interval on its wake date. Manual naps have no adjusted start.
+        let timed = correctedSleep.filter {
+            $0.userEdited && $0.startTsAdjusted != nil && $0.endTs > $0.effectiveStartTs
+        }
+        let matched: [SleepSession]
+        if timed.isEmpty {
+            matched = allSessions.filter { tsInDay($0.end) }
+        } else {
+            var kept = allSessions.filter { session in
+                tsInDay(session.end) && !timed.contains { row in
+                    row.startTs == session.start ||
+                        (row.effectiveStartTs < session.end && session.start < row.endTs)
+                }
+            }
+            let sortedRR = rr.sortedByTsStable()
+            for row in timed where tsInDay(row.endTs) {
+                let start = row.effectiveStartTs, end = row.endTs
+                let stages = decodeStages(row.stagesJSON)
+                let minutes = SleepStageTotals.minutes(fromStagesJSON: row.stagesJSON)
+                let efficiency = minutes.flatMap { $0.inBed > 0 ? $0.asleep / $0.inBed : nil } ?? 0
+                let previous = allSessions.first { $0.start == row.startTs }
+                kept.append(SleepSession(start: start, end: end, efficiency: efficiency, stages: stages,
+                    restingHR: SleepStager.sessionRestingHR(start: start, end: end, hr: hr),
+                    avgHRV: SleepStager.sessionAvgHRV(start: start, end: end, rr: sortedRR),
+                    hrOnly: previous?.hrOnly ?? false))
+            }
+            matched = kept.sorted { $0.start < $1.start }
+        }
 
         // ── The day's MAIN night (#525) ───────────────────────────────────────
         // A day can hold an overnight AND a daytime nap (both end on `day`, so both are in `matched`).
@@ -757,9 +787,9 @@ public enum AnalyticsEngine {
         // mean. Choosing the session first preserves #2358's nap protection; a shorter nap must not
         // supply the daily RHR when the main night has no HR. #804's device-provided value still wins.
         let primarySession = physiologySessions.max(by: { ($0.end - $0.start) < ($1.end - $1.start) })
-        let providedPrimaryRHR = primarySession
-            .flatMap { p in providedSleep.first(where: { $0.start == p.start && $0.end == p.end })?.restingHR }
-        let restingHRDaily: Int? = providedPrimaryRHR ?? primarySession?.restingHR
+        // Device values were retained during enrichment. Looking them up again by timestamp
+        // could reintroduce the old reading after a correction with identical bounds.
+        let restingHRDaily = primarySession?.restingHR
         // Daily avg HRV = in-bed-weighted mean of per-session avg HRV.
         let avgHRVDaily: Double? = {
             if deepHrvWindow {

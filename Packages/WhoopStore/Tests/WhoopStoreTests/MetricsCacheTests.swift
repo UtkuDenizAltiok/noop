@@ -4,6 +4,31 @@ import GRDB
 
 final class MetricsCacheTests: XCTestCase {
 
+    func testNewerCorrectionRejectsAnOlderCalculationAndKeepsImportedSummary() async throws {
+        let db = try await WhoopStore.inMemory()
+        let row = CachedSleepSession(startTs: 50, endTs: 600, efficiency: 1, restingHr: 50,
+                                     avgHrv: 66, stagesJSON: nil)
+        for owner in ["strap", "strap-noop"] {
+            try await db.upsertSleepSessions([row], deviceId: owner)
+            try await db.applySleepEdit(deviceId: owner, detectedStartTs: 50, newStartTs: 75, newEndTs: 500)
+            let atEdit = try await db.sleepSessions(deviceId: owner, from: 0, to: 700, limit: 3)
+            XCTAssertEqual(atEdit.first?.restingHr, owner == "strap" ? 50 : nil)
+            XCTAssertEqual(atEdit.first?.avgHrv, owner == "strap" ? 66 : nil)
+            for (a, b) in [(50, 500), (75, 600), (75, 500)] {
+                let changed = try await db.updateEditedSleepVitals(deviceId: owner, detectedStartTs: 50,
+                    start: a, end: b, efficiency: 0.9, restingHr: 60, avgHrv: nil)
+                XCTAssertEqual(changed, owner == "strap-noop" && a == 75 && b == 500 ? 1 : 0)
+            }
+            let saved = try await db.sleepSessions(deviceId: owner, from: 0, to: 700, limit: 3)
+            XCTAssertEqual(saved.count, 1)
+            XCTAssertEqual(saved.first?.startTs, 50)
+            XCTAssertEqual(saved.first?.effectiveStartTs, 75)
+            XCTAssertEqual(saved.first?.endTs, 500)
+            XCTAssertEqual(saved.first?.restingHr, owner == "strap" ? 50 : 60)
+            XCTAssertEqual(saved.first?.avgHrv, owner == "strap" ? 66 : nil)
+        }
+    }
+
     func testV4CreatesDerivedTables() async throws {
         let store = try await WhoopStore.inMemory()
         let tables = try await store.tableNames()

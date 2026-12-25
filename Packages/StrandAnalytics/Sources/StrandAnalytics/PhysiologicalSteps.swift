@@ -56,10 +56,17 @@ public enum PhysiologicalSteps {
             let eligible = SleepStageTotals.bridgedNightGroups(nightBlocks, offsetSec: offsetSec)
                 .filter { group in
                     let total = group.indices.reduce(0) { $0 + max(0, nightBlocks[$1].durationS) }
-                    let onset = group.indices.map { nightBlocks[$0].start }.min()
-                    return total >= minMainSleepSeconds && onset.map {
-                        SleepStageTotals.isOvernightOnset($0, offsetSec: offsetSec)
-                    } == true
+                    guard total >= minMainSleepSeconds,
+                          let onset = group.indices.map({ nightBlocks[$0].start }).min(),
+                          let end = group.indices.map({ nightBlocks[$0].end }).max() else { return false }
+                    // Early bedtimes can run through midnight. For a wholly daytime group require
+                    // the same full timing credit as Sleep, learned from the wearer's own nights.
+                    let local = SleepStageTotals.localSecOfDay(onset, offsetSec: offsetSec)
+                    if SleepStageTotals.isOvernightOnset(onset, offsetSec: offsetSec)
+                        || end - onset >= 86_400 - local { return true }
+                    guard let habitual = habitualMidsleepSec else { return false }
+                    let mid = SleepStageTotals.localSecOfDay(onset + (end - onset) / 2, offsetSec: offsetSec)
+                    return SleepStageTotals.circularDistanceSec(mid, habitual) <= SleepStageTotals.alignmentFullWindowSec
                 }
                 .flatMap { $0.indices }
             let candidates = eligible.map { index in

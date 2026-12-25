@@ -8,6 +8,42 @@ import java.time.ZoneOffset
 
 class PhysiologicalStepsTest {
 
+    /** Standalone Swift oracle, 25,920 decisions across offsets and edited onsets. */
+    @Test fun everyMinuteOfTheDayWithAndWithoutAHabit() {
+        var hash = 14695981039346656037uL
+        val totals = MutableList(6) { 0 }
+        for (offset in listOf(-25_200L, 0L, 20_700L)) {
+            for (minute in 0 until 1440) {
+                val t = minute * 60L
+                val start = 1_767_225_600L + t - offset
+                for ((i, length) in listOf(10_799L, 10_800L, 25_200L).withIndex()) {
+                    val block = PhysiologicalSteps.SleepBlock(start + 1800, start + length, editedOnset = start)
+                    for ((j, usual) in listOf(null, (t + length / 2) % 86400).withIndex()) {
+                        val chosen = PhysiologicalSteps.classifyForCycle(listOf(block), offset, usual)
+                            .single().kind == PhysiologicalSteps.SleepKind.MAIN_SLEEP
+                        if (chosen) totals[2 * i + j]++
+                        hash = (hash xor (if (chosen) 1uL else 0uL)) * 1099511628211uL
+                    }
+                }
+            }
+        }
+        assertEquals(listOf(0, 0, 2700, 4320, 3240, 4320), totals)
+        assertEquals("a921393b38abc085", hash.toString(16))
+    }
+
+    @Test fun earlySplitNightWithEditedOnsetSurvivesALongerAfternoonNap() {
+        val early = PhysiologicalSteps.SleepBlock(72000, 79200, id = "bed", editedOnset = 68400)
+        val tail = PhysiologicalSteps.SleepBlock(79800, 90000, id = "tail")
+        val nap = PhysiologicalSteps.SleepBlock(129600, 154800, id = "nap")
+        for (order in listOf(listOf(nap, early, tail), listOf(tail, nap, early))) {
+            val result = PhysiologicalSteps.classifyForCycle(order, 0, null)
+            assertEquals(listOf("bed", "tail"), result.filter {
+                it.kind == PhysiologicalSteps.SleepKind.MAIN_SLEEP
+            }.map { it.id }.sorted())
+        }
+        assertNull(PhysiologicalSteps.mainSleepOnset(listOf(nap), 0, null))
+    }
+
     @Test fun nextOnsetWinsAndCurrentCycleFallsBackToNow() {
         val starts = mapOf(
             "2026-08-20" to 1_000L,
