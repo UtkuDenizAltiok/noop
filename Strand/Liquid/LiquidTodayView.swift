@@ -287,10 +287,14 @@ struct LiquidTodayView: View {
     /// The skin-temp reading these cards LEAD with (#1844): today's row if it holds either number, else the
     /// vitals carry, else the freshest prior row with either. Both numbers come off the SAME row, so an
     /// absolute is never paired with another night's deviation. Twin of `TodayView.skinTempLeadReading`.
-    private var skinTempLeadReading: SkinTempDisplay.Reading? {
-        let row = [displayDay, vitalsDay, cachedSkinTempReadingDay]
+    private var skinTempSource: DailyMetric? {
+        [displayDay, vitalsDay, cachedSkinTempReadingDay]
             .compactMap { $0 }
             .first { $0.skinTempC != nil || $0.skinTempDevC != nil }
+    }
+
+    private var skinTempLeadReading: SkinTempDisplay.Reading? {
+        let row = skinTempSource
         return SkinTempDisplay.leadReading(absC: row?.skinTempC, devC: row?.skinTempDevC,
                                            prefer: SkinTempDisplay.Kind(rawValue: skinTempDisplayRaw) ?? .absolute)
     }
@@ -1411,7 +1415,7 @@ struct LiquidTodayView: View {
         }
     }
 
-    /// `hint` is Simple mode's one-line reading aid ("higher is usually better"); nil renders the row
+    /// `hint` is the reading date or Simple mode’s reading aid. A nil hint renders the row
     /// exactly as the full view always has.
     private func vitalRowBody(_ label: String, _ value: String, _ tint: Color, _ frac: Double?,
                               linked: Bool, hint: String? = nil) -> some View {
@@ -1422,7 +1426,8 @@ struct LiquidTodayView: View {
             if let hint {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(label).font(StrandFont.subhead).foregroundStyle(StrandPalette.textSecondary)
-                    Text(hint).font(StrandFont.caption).foregroundStyle(StrandPalette.textTertiary)
+                    Text(hint).font(StrandFont.caption).foregroundStyle(StrandPalette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Text(label).font(StrandFont.subhead).foregroundStyle(StrandPalette.textSecondary)
@@ -1791,16 +1796,19 @@ struct LiquidTodayView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     vitalRow(String(localized: "Heart-rate variability"), unitText(hrv, "ms"),
                              StrandPalette.metricCyan, fracOver(hrv, 120), route: .metric("hrv"),
-                             hint: String(localized: "higher is usually better"))
+                             hint: MorningReadout.vitalHint(String(localized: "higher is usually better"),
+                                   hasOwn: displayDay?.avgHrv != nil, priorDay: hrvDay?.day))
                     vitalRow(String(localized: "Resting heart rate"), unitText(rhr, "bpm"),
                              StrandPalette.metricRose, fracOver(rhr, 100), route: .metric("rhr"),
-                             hint: String(localized: "lower is usually better"))
+                             hint: MorningReadout.vitalHint(String(localized: "lower is usually better"),
+                                   hasOwn: displayDay?.restingHr != nil, priorDay: restingHrDay?.day))
                     // "Breathing rate": the name the driver rows and the guide use, so one reading has one
                     // name on this screen.
                     vitalRow(String(localized: "Breathing rate"),
                              unitText(resp, String(localized: "breaths/min"), decimals: 1),
                              StrandPalette.accent, fracOver(resp, 24), route: .metric("resp_rate"),
-                             hint: String(localized: "steady is normal"))
+                             hint: MorningReadout.vitalHint(String(localized: "steady is normal"),
+                                   hasOwn: displayDay?.respRateBpm != nil, priorDay: vitalsDay?.respRateBpm == nil ? nil : vitalsDay?.day))
                 } else {
                     // A carried Charge names its night, so earlier readings are never called last night's.
                     Text(SimpleScorePageView.chargeRowsIntro(carriedDayKey: simpleChargeRowsCarriedDay))
@@ -1995,7 +2003,8 @@ struct LiquidTodayView: View {
             // hero are the same number, so a carry that reached only one of them would put two answers for
             // Charge on one screen. (#543: one prior row feeds every recovery-derived read-out.) Strain below
             // stays raw, matching the Effort hero, which correctly does not carry.
-            ktile(String(localized: "Recovery"), icon: keyMetricIcon(metric), intText(chargeDisplay.pct), "%", StrandPalette.chargeColor, frac(chargeDisplay.pct), key: HeroRingMetric.charge)
+            ktile(String(localized: "Recovery"), icon: keyMetricIcon(metric), intText(chargeDisplay.pct), "%", StrandPalette.chargeColor, frac(chargeDisplay.pct), key: HeroRingMetric.charge,
+                  caption: chargeCarriedDay)
         case .effort:
             // #492: Effort is a load index (0–100 NOOP / 0–21 WHOOP), NOT a percentage, and the unit was
             // wrong on either axis. Fixed on Android and in `TodayView` at the time; THIS view kept the old
@@ -2004,11 +2013,16 @@ struct LiquidTodayView: View {
             // rows use, so all three now agree by construction.
             ktile(String(localized: "Strain"), icon: keyMetricIcon(metric), effortText(effortStrain(displayDay)), "", StrandPalette.effortColor, frac(effortStrain(displayDay)), key: HeroRingMetric.effort)
         case .rest:
-            ktile(String(localized: "Rest"), icon: keyMetricIcon(metric), intText(restScore), "%", StrandPalette.restColor, frac(restScore), key: HeroRingMetric.rest)
+            ktile(String(localized: "Rest"), icon: keyMetricIcon(metric), intText(restScore), "%", StrandPalette.restColor, frac(restScore), key: HeroRingMetric.rest,
+                  caption: MorningReadout.vitalHint(hasOwn: false, priorDay: carriedRestDayKey))
         case .hrv:
-            ktile("HRV", icon: keyMetricIcon(metric), intText(hrv), "ms", StrandPalette.metricCyan, fracOver(hrv, 120), key: "hrv")
+            ktile("HRV", icon: keyMetricIcon(metric), intText(hrv), "ms", StrandPalette.metricCyan, fracOver(hrv, 120), key: "hrv",
+                  caption: MorningReadout.vitalHint(hasOwn: displayDay?.avgHrv != nil,
+                                                   priorDay: hrvDay?.day))
         case .restingHr:
-            ktile(String(localized: "Rest HR"), icon: keyMetricIcon(metric), intText(rhr), "bpm", StrandPalette.metricRose, fracOver(rhr, 100), key: "rhr")
+            ktile(String(localized: "Rest HR"), icon: keyMetricIcon(metric), intText(rhr), "bpm", StrandPalette.metricRose, fracOver(rhr, 100), key: "rhr",
+                  caption: MorningReadout.vitalHint(hasOwn: displayDay?.restingHr != nil,
+                                                   priorDay: restingHrDay?.day))
         case .bloodOxygen:
             // Queue 11a: the Liquid tile used to read `spo2Pct` only, with no candidate fallback at all
             // (unlike the classic `TodayView`/`VitalSignsSummary`), so an Oura-only or BLE-only WHOOP
@@ -2023,10 +2037,14 @@ struct LiquidTodayView: View {
                 : nil
             let spo2 = spo2Real ?? spo2CandidateValue
             ktile(String(localized: "Blood Oxygen"), icon: keyMetricIcon(metric), intText(spo2), "%", StrandPalette.metricCyan, fracOver(spo2, 100), key: spo2CandidateValue != nil ? "spo2_candidate" : "spo2",
-                  caption: spo2CandidateValue != nil ? String(localized: "strap estimate (unverified)") : nil)
+                  caption: spo2CandidateValue != nil ? String(localized: "strap estimate (unverified)") :
+                    MorningReadout.vitalHint(hasOwn: displayDay?.spo2Pct != nil,
+                                             priorDay: vitalsDay?.spo2Pct == nil ? nil : vitalsDay?.day))
         case .respiratory:
             let resp = displayDay?.respRateBpm ?? vitalsDay?.respRateBpm ?? respDay?.respRateBpm
-            ktile(String(localized: "Respiratory"), icon: keyMetricIcon(metric), resp.map { String(format: "%.1f", locale: AppLanguage.activeLocale, $0) } ?? "—", "rpm", StrandPalette.accent, fracOver(resp, 24), key: "resp_rate")
+            ktile(String(localized: "Respiratory"), icon: keyMetricIcon(metric), resp.map { String(format: "%.1f", locale: AppLanguage.activeLocale, $0) } ?? "—", "rpm", StrandPalette.accent, fracOver(resp, 24), key: "resp_rate",
+                  caption: MorningReadout.vitalHint(hasOwn: displayDay?.respRateBpm != nil,
+                                                   priorDay: vitalsDay?.respRateBpm == nil ? respDay?.day : vitalsDay?.day))
         case .steps:
             ktile(String(localized: "Steps"), icon: keyMetricIcon(metric), stepsText, "", StrandPalette.chargeColor,
                   fracOver(stepCount, 10000), key: stepsDetailKey, detailMetric: stepsDetailMetric)
@@ -2050,7 +2068,9 @@ struct LiquidTodayView: View {
                                                        fahrenheit: temperatureUnit == .fahrenheit)
             // The card's own unit is deliberately empty — the value carries "°C"/"Δ°F" itself, same as
             // the classic TodayView Skin Temp card.
-            ktile(String(localized: "Skin Temp"), icon: keyMetricIcon(metric), skinText, "", StrandPalette.metricAmber, nil, key: "skin_temp")
+            ktile(String(localized: "Skin Temp"), icon: keyMetricIcon(metric), skinText, "", StrandPalette.metricAmber, nil, key: "skin_temp",
+                  caption: MorningReadout.vitalHint(hasOwn: skinTempSource?.day == selectedDayKey,
+                                                   priorDay: skinTempSource?.day))
         }
     }
 
@@ -2096,15 +2116,12 @@ struct LiquidTodayView: View {
                 .foregroundStyle(StrandPalette.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-            // Optional sub-value caveat (queue 11a): only ever set for an unvalidated candidate fallback
-            // (e.g. the SpO₂ strap estimate), so every other `ktile` call site — no `caption` argument —
-            // renders byte-identical to before this parameter existed.
+            // Keep the source date or unverified-estimate warning with the reading at large text sizes.
             if let caption {
                 Text(caption)
                     .font(StrandFont.footnote)
-                    .foregroundStyle(StrandPalette.textTertiary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .foregroundStyle(StrandPalette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             // `showsBar` is false only for a Simple-mode activity tile with no usual day to fill toward yet:
             // an empty bar there would read as "none". Every other call site draws the bar as before.

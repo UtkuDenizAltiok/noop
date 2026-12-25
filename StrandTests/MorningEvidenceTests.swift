@@ -47,6 +47,20 @@ extension MorningEvidenceTests {
         }
     }
 
+    @MainActor
+    func testDatedReadingKeepsItsOwnSource() {
+        let march = "2026-03-29", february = "2026-02-20"
+        let hint = { (own: Bool, previous: String?) in
+            MorningReadout.vitalHint("today", hasOwn: own, priorDay: previous)
+        }
+        XCTAssertEqual(hint(true, march), "today")
+        XCTAssertEqual(hint(true, nil), "today")
+        XCTAssertNil(hint(false, nil))
+        XCTAssertTrue(hint(false, march)?.contains(MorningReadout.recordedDate(march)) == true)
+        XCTAssertTrue(hint(false, february)?.contains(MorningReadout.recordedDate(february)) == true)
+        XCTAssertNotEqual(hint(false, march), hint(false, february))
+    }
+
     func testStepSourceAndMissingDay() {
         let rows = ["2026-03-28": 7200.0, "2026-03-29": 0.0, "2026-03-31": 300.0]
         let step = { (day: String, measured: Int?, apple: Int?, strapOnly: Bool) in

@@ -32,6 +32,15 @@ enum MorningReadout {
         return String(localized: "Your last recorded night ended on \(date). Wear your strap overnight and sync in the morning for a fresh reading.")
     }
 
+    /// One row can be fresh while the next two come from different prior nights.
+    @MainActor
+    static func vitalHint(_ guidance: String? = nil, hasOwn: Bool, priorDay: String?) -> String? {
+        if hasOwn { return guidance }
+        guard let priorDay else { return nil }
+        let date = recordedDate(priorDay)
+        return String(localized: "From \(date)")
+    }
+
     static func readiness(_ days: [DailyMetric], selected: String) -> ReadinessEngine.Readiness {
         // The engine's nil default intentionally evaluates the latest stored row. A dashboard
         // has an explicit date even when the row for that date hasn't arrived.
