@@ -6,18 +6,29 @@ import WhoopStore
 /// Display decisions for the Apple dashboards. Never write these back into a score or a daily row.
 enum MorningReadout {
     @MainActor
+    static func historicalNight(_ key: String?, today: String) -> String? {
+        guard let key, TodayView.maxDayOffset(earliestDayKey: key, todayKey: today) > Baselines.staleDays
+        else { return nil }
+        return key
+    }
+
+    @MainActor
     static func lastSleepBeforeBreak(_ days: [DailyMetric], today: String) -> String? {
         // The baseline can reset while all of the wearer's earlier nights are still on file.
         // Look for recorded sleep, not a pulse, a row of daytime activity, or a diary entry.
-        guard let last = days.lazy.filter({ $0.day <= today && ($0.totalSleepMin ?? 0) > 0 }).map(\.day).max(),
-              TodayView.maxDayOffset(earliestDayKey: last, todayKey: today) > Baselines.staleDays else { return nil }
-        return last
+        let last = days.lazy.filter { $0.day <= today && ($0.totalSleepMin ?? 0) > 0 }.map(\.day).max()
+        return historicalNight(last, today: today)
+    }
+
+    @MainActor
+    static func recordedDate(_ key: String) -> String {
+        TodayView.dayParser.date(from: key)?.formatted(
+            Date.FormatStyle(date: .abbreviated, time: .omitted).locale(AppLanguage.activeLocale)) ?? key
     }
 
     @MainActor
     static func returnMessage(_ key: String) -> String {
-        let date = TodayView.dayParser.date(from: key)?.formatted(
-            Date.FormatStyle(date: .abbreviated, time: .omitted).locale(AppLanguage.activeLocale)) ?? key
+        let date = recordedDate(key)
         return String(localized: "Your last recorded night ended on \(date). Wear your strap overnight and sync in the morning for a fresh reading.")
     }
 

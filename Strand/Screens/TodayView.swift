@@ -2568,7 +2568,7 @@ struct TodayView: View {
             // Renders from the shared SleepModel built in loadAll() (same inputs as the Sleep tab). Until the
             // async build lands — or with no usable latest night — show the graceful placeholder, as above.
             if let m = hostedSleepModel {
-                SleepDebtLedgerCard(model: m)
+                SleepDebtLedgerCard(model: m, history: morningHistory)
             } else {
                 VStack(alignment: .leading, spacing: NoopMetrics.gap) {
                     SectionHeader("Sleep-debt ledger", overline: "Last 14 nights")

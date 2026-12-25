@@ -657,10 +657,10 @@ struct SleepView: View {
                 // v6: how much sleep the wearer needs and why, how far behind they are, and what to do
                 // tonight, in that order. One need (`model.normativeNeedMin`) feeds all three.
                 simpleSleepNeedCard(model)
-                SleepDebtLedgerCard(model: model, plain: true)
+                SleepDebtLedgerCard(model: model, plain: true, history: morningHistory)
                 if nightOffset == 0 { simpleTonightCard(model) }
             } else {
-                SleepDebtLedgerCard(model: model, plain: false)
+                SleepDebtLedgerCard(model: model, plain: false, history: morningHistory)
             }
         case .stagesVsTypical: StagesVsTypicalCard(model: model)
         case .asleepDuration:  durationTrend(model)
@@ -747,6 +747,7 @@ struct SleepView: View {
                 wakeTimes: repo.sleeps.map { Date(timeIntervalSince1970: TimeInterval($0.endTs)) },
                 calendar: .current),
             lastNightNeedMin: lastNight?.need,
+            allowHistory: morningHistory == nil && MorningReadout.lastSleepBeforeBreak(repo.days, today: todayKey) == nil,
             onGuide: { plainGuideTerm = .tonightGoal })
     }
 

@@ -32,14 +32,16 @@ struct SimpleTonight: Equatable {
     /// side.
     @MainActor
     static func resolve(now: Date = Date(), calendar: Calendar = .current, needMin: Int?, debtMin: Double?,
-                        usualWakeMinute: Int?, lastNightNeedMin: Double?) -> SimpleTonight {
+                        usualWakeMinute: Int?, lastNightNeedMin: Double?, allowHistory: Bool = true) -> SimpleTonight {
         let plan = SimpleDayPlan.tonightPlan(now: now, calendar: calendar, reminderOn: WindDownNudge.isEnabled,
                                              needMinutes: WindDownNudge.sleepNeedMinutes,
                                              leadMinutes: WindDownNudge.leadMinutes,
                                              wakeMinutesForWeekday: { WindDownNudge.wakeMinutes(forWeekday: $0) })
-        let catchUp = SimpleDayPlan.catchUpMinutes(debtMinutes: debtMin ?? 0)
+        // The wearer's own alarm remains valid through a gap. A prediction from an old
+        // wake time or unfinished ledger does not, even beside that alarm.
+        let catchUp = allowHistory ? SimpleDayPlan.catchUpMinutes(debtMinutes: debtMin ?? 0) : 0
         var goal: SimpleDayPlan.TonightGoal?
-        if plan == nil, let needMin,
+        if allowHistory, plan == nil, let needMin,
            SimpleDayPlan.tonightStatesNeed(lastNightNeedMin: lastNightNeedMin, tonightNeedMin: needMin) {
             goal = SimpleDayPlan.tonightGoal(now: now, calendar: calendar, needMinutes: needMin,
                                              catchUpMinutes: catchUp, usualWakeMinute: usualWakeMinute)
@@ -150,6 +152,7 @@ struct SimpleTonightCard: View {
     let debtMin: Double
     let usualWakeMinute: Int?
     let lastNightNeedMin: Double?
+    let allowHistory: Bool
     /// Opens the guide's "Tonight's goal" entry from the card's ⓘ (step 6: a card explains itself).
     let onGuide: () -> Void
 
@@ -163,7 +166,7 @@ struct SimpleTonightCard: View {
         // through `WindDownNudge` inside `resolve`.
         _ = (windDownEnabledMirror, windDownWakeMirror, windDownNeedMirror, windDownPerDayMirror)
         let tonight = SimpleTonight.resolve(needMin: needMin, debtMin: debtMin, usualWakeMinute: usualWakeMinute,
-                                            lastNightNeedMin: lastNightNeedMin)
+                                            lastNightNeedMin: lastNightNeedMin, allowHistory: allowHistory)
         return Group {
             if tonight.hasSomethingToSay {
                 NoopCard(tint: StrandPalette.restColor) {

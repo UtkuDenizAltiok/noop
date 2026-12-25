@@ -995,7 +995,7 @@ struct LiquidTodayView: View {
             // Renders from the same shared SleepModel built in load(). Until that async build lands — or on a
             // device with no usable latest night — show the graceful placeholder, mirroring stagesVsTypical.
             if let m = hostedSleepModel {
-                SleepDebtLedgerCard(model: m)
+                SleepDebtLedgerCard(model: m, history: morningHistory)
             } else {
                 hostedSleepDebtPlaceholder
             }
@@ -1575,7 +1575,8 @@ struct LiquidTodayView: View {
     }
 
     private var historyMessage: String? {
-        selectedDayOffset == 0 ? (morningHistory?.message ?? returnAfterBreak) : nil
+        guard selectedDayOffset == 0 else { return nil }
+        return morningHistory?.message ?? (displayDay?.recovery == nil ? returnAfterBreak : nil)
     }
 
     private var simpleEaseOff: Bool {
@@ -1754,7 +1755,8 @@ struct LiquidTodayView: View {
         guard simpleMode, selectedDayOffset == 0 else { return .silent }
         return SimpleTonight.resolve(needMin: cachedTonightNeedMin, debtMin: cachedSleepDebtMin,
                                      usualWakeMinute: cachedUsualWakeMinute,
-                                     lastNightNeedMin: cachedSimpleSleep?.need)
+                                     lastNightNeedMin: cachedSimpleSleep?.need,
+                                     allowHistory: morningHistory == nil && returnAfterBreak == nil)
     }
 
     /// Why today's Charge is what it is. Once the baseline is learned, each driver row shows last night's
@@ -2285,7 +2287,7 @@ struct LiquidTodayView: View {
         let day = resolveDisplayDay()
         cachedDisplayDay = day
         cachedReadiness = MorningReadout.readiness(repo.days, selected: tkey)
-        if selectedDayOffset == 0, day?.recovery == nil {
+        if selectedDayOffset == 0 {
             returnAfterBreak = MorningReadout.lastSleepBeforeBreak(repo.days, today: tkey)
                 .map { MorningReadout.returnMessage($0) }
         } else {

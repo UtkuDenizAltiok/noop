@@ -157,6 +157,24 @@ final class SimpleSleepV6Tests: XCTestCase {
         XCTAssertFalse(SimpleTonight.silent.hasSomethingToSay)
     }
 
+    @MainActor
+    func testOutdatedDebtCannotSetABedtimeOrChangeAnExplicitReminder() {
+        let evening = utcCalendar.date(from: DateComponents(year: 2026, month: 11, day: 16, hour: 18))!
+        UserDefaults.standard.set(false, forKey: SimpleDayPlan.ReminderKeys.enabled)
+        let stale = SimpleTonight.resolve(now: evening, calendar: utcCalendar, needMin: 480,
+                                          debtMin: 95, usualWakeMinute: 420, lastNightNeedMin: nil, allowHistory: false)
+        XCTAssertEqual(stale, .silent)
+        UserDefaults.standard.set(true, forKey: SimpleDayPlan.ReminderKeys.enabled)
+        UserDefaults.standard.set(7 * 60, forKey: SimpleDayPlan.ReminderKeys.wake)
+        UserDefaults.standard.set(8 * 60, forKey: SimpleDayPlan.ReminderKeys.need)
+        UserDefaults.standard.removeObject(forKey: SimpleDayPlan.ReminderKeys.perDayWake)
+        let plan = SimpleTonight.resolve(now: evening, calendar: utcCalendar, needMin: 480,
+                                         debtMin: 95, usualWakeMinute: 420, lastNightNeedMin: nil, allowHistory: false)
+        XCTAssertNotNil(plan.plan)
+        XCTAssertNil(plan.goal)
+        XCTAssertEqual(plan.catchUp, 0)
+    }
+
     /// With the reminder on, its own plan is the row and no goal is built beside it.
     @MainActor
     func testTheRemindersPlanReplacesTheGoal() {

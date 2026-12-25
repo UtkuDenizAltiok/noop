@@ -21,17 +21,38 @@ struct SleepDebtLedgerCard: View {
     /// Simple mode: the same figures, with an everyday title, advice and labels and a line saying what the
     /// bars are. The full view (Today and Sleep) keeps its own wording.
     var plain = false
+    var history: MorningHistory? = nil
 
     var body: some View {
         let ledger = model.sleepDebtLedger
+        let historical = MorningReadout.historicalNight(ledger.nights.last?.day, today: Repository.logicalDayKey(Date()))
         VStack(alignment: .leading, spacing: NoopMetrics.gap) {
-            SectionHeader(plain ? "Sleep debt" : "Sleep-debt ledger", overline: "Last 14 nights")
+            SectionHeader(plain ? "Sleep debt" : "Sleep-debt ledger",
+                          overline: historical == nil ? "Last 14 nights" : "History")
             NoopCard(tint: StrandPalette.restColor) {
                 if ledger.nightCount == 0 {
                     Text("No nights with sleep data yet. Your ledger fills in as you wear the strap to bed.")
                         .font(StrandFont.subhead)
                         .foregroundStyle(StrandPalette.textTertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                } else if historical != nil || history != nil {
+                    // Keep the readings available, without giving bedtime advice from a past
+                    // fortnight or an incomplete history transfer.
+                    VStack(alignment: .leading, spacing: NoopMetrics.space3) {
+                        if let historical {
+                            Text("From \(MorningReadout.recordedDate(historical))")
+                                .font(StrandFont.subhead.weight(.semibold))
+                        } else {
+                            Text("Pending sync").font(StrandFont.subhead.weight(.semibold))
+                        }
+                        debtDeltaBars(ledger)
+                        ChartFooter([
+                            ("Balance", debtSigned(ledger.balanceMin)),
+                            ("Per-night need", durationText(ledger.needMin)),
+                            ("Nights", "\(ledger.nightCount)"),
+                        ])
+                    }
+                    .foregroundStyle(StrandPalette.textPrimary)
                 } else {
                     if plain {
                         plainLedger(ledger)
