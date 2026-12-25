@@ -33,7 +33,13 @@ parity governance tests (on a clean checkout of HEAD), `xcodegen`, macOS tests, 
 app targets. For another worktree: `NOOP_REPO=<path> bash dist/tools/verify.sh`. About 25 minutes in full.
 
 - **Commit before `verify.sh`, and run one at a time** (it tests a clean checkout of HEAD; two runs share the build
-  cache and the macOS test host). A failing step does not stop the run; read every step's line.
+  cache and the macOS test host). A failing step does not stop the run. Check the result of every step.
+- **Tests need no permission clicks.** Use the generated Strand test action and the same
+  `BUNDLE_ID_PREFIX=com.noopapp.unittests` override as `verify.sh` for focused local Mac runs.
+  The test action selects an empty scene before app startup. Inject synthetic location clients,
+  private preferences and test collectors. Never grant, revoke or reset a person's system permissions
+  for a test. Treat an unexpected prompt as a defect. The Mac check requires a successful runner,
+  a passing full suite and the completion marker.
 - **Android is tested on GitHub:** `gh workflow run "Android CI" --repo UtkuDenizAltiok/noop --ref <branch>` for any
   change under `android/`; the phone build only assembles Android, so a broken Kotlin test would still ship green.
 - **Build both Apple targets locally** (`Strand` for macOS, `NOOPiOS` for iOS); nothing else compiles app-target
@@ -190,9 +196,20 @@ Rule 1: no usage claim without a number, before and after.
 
 ## 8. Caches
 
-Build products, logs and screenshots go in `~/Library/Caches/noop-handbook/` (`build/`, `verify/<commit>/`,
-`chat<n>/` working files of a session). They can be deleted and rebuilt; keep a session's logs until its work has
-shipped. Nothing private is written there.
+Keep long build output in `~/Library/Caches/noop-handbook/`. Read the summary first and narrow down
+to failed steps. Record evidence and the next safe action before long operations. Keep release backups
+and the logs needed to investigate failures. Nothing private belongs in the build cache.
+
+- Avoid concurrent builds and simulator walks. Use a disposable device for a real UI change, wait for
+  boot to finish and let the walk remove its own device. Use in-process previews for isolated states.
+  Do not remove personal simulators or runtimes.
+- After checking the public downloads and finishing simulator work, run
+  `python3.12 -I dist/tools/build-space.py` from the app checkout. Review its size and folder list.
+  Use `--apply` when idle to remove the listed compiler products. A later build will regenerate them.
+  Run the preview again to confirm. The tool leaves dependency checkouts, logs, installers, archives,
+  databases and research alone. Report the measured size, which can differ from the free space change.
+- The cleaner accepts only the listed Xcode output paths for this workspace and recognized Swift package
+  output. Test with `python3.12 -I dist/tools/test_build_space.py` in synthetic directories.
 
 ## 9. Maintaining this handbook
 

@@ -26,6 +26,9 @@ migrations) and are not repeated here. Feature rules live with their feature in 
   tell the owner when the export is due and explain the shortest route in Simple mode. Respect a deferral.
   The owner chooses when to share. Do not ask for extra backups or strap logs unless offered.
   The original two-week wear period is over. Future builds install over the existing app.
+- **Keep development quiet and bounded (25 Dec 2026).** Automated checks use simulated inputs without
+  asking for personal access. Reclaim obsolete NOOP build products after verification. Preserve app data,
+  backups, research and unrelated software. See Workflow → Caches.
 - **The agent may be anyone.** The next session may be Claude, ChatGPT/Codex, Gemini or a person: everything needed
   to continue is in this handbook and the app's `AGENTS.md`, never in one tool's private memory.
 - **Hand over before the session is full** (16 Nov): finish the change in hand completely (verified, shipped),

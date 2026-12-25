@@ -1,5 +1,15 @@
 # History
 
+- **25 Dec — permission choices and interrupted routes.** [The shared testing release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)
+  advanced to `dadac45fb`. Shipped iPhone 443 and universal Mac 200 from `a1b60c4a3`. Setup allows a
+  separate choice about notifications. Reopening the app or reconnecting cannot prompt for alarm alerts.
+  Paused routes stay paused, save their last points and reject stale locations on restoration.
+  Mac unit tests skip normal startup and use synthetic workout data. Verification now rejects an
+  interrupted runner. The [checks and limits](audits/permissions-2026-12-25.md) cover 5,801 passes,
+  three skips and four separate cleanup checks. GitHub declined both workflow dispatches. The two
+  Android files and Lift Log kept their original asset IDs and bytes. Verified the public AltStore
+  entry and downloaded all five files. Cleared only generated products and unpacked copies.
+
 - **25 Dec — clearer mornings and dated readings.** [The shared testing release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)
   and main advanced to `3469915f8`. Shipped iPhone 442 and Mac 199 from `dee705e90`. Today uses the selected
   day for advice and steps. Simple mode recognizes a break and dates each carried reading. Old or incomplete

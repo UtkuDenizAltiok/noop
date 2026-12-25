@@ -9,9 +9,7 @@ REPO=${NOOP_REPO:-$(cd "$TOOLS/../.." && pwd)}
 # The handbook can be reached as app/dist (a link) or as the sibling ../handbook: then the app is ../app.
 [ -e "$REPO/.git" ] || REPO=$(cd "$TOOLS/../../app" 2>/dev/null && pwd || echo "$REPO")
 cd "$REPO"
-# Not $TMPDIR: the macOS app (unsandboxed in tests and in the ad-hoc build) runs `AppModel.purgeImportTemp()` at
-# launch, which deletes every `noop-*` item older than 60 s in the shared temp folder. On 24 Sep that removed the
-# logs and the derived data of a running verify at its macos-tests step.
+# Keep logs with the project build caches across runs and temporary directory cleanups.
 WORK="${NOOP_TOOLS_DIR:-$HOME/Library/Caches/noop-handbook}"
 OUT="$WORK/verify/$(git rev-parse --short HEAD)"; DD="$WORK/verify/derived"
 mkdir -p "$OUT"
@@ -24,17 +22,22 @@ step() {  # step <name> <command…>
   grep -h -E "Executed [0-9]+ tests|^Ran [0-9]+ test|\*\* BUILD (SUCCEEDED|FAILED)" "$OUT/$name.log" | tail -1 | sed 's/^[[:space:]]*/      /'
 }
 
-macos_tests() {  # ok when the only failures are the two known locale-dependent TodayCarryOverTests
+macos_tests() {
+  # A separate preferences domain protects the user's macOS app even when a test uses .standard.
+  # Require both a successful runner and an executed suite. A partial suite can print passing counts
+  # before a crash, packaging failure or test-host timeout.
   local args=(test -project Strand.xcodeproj -scheme Strand -destination platform=macOS
-              -derivedDataPath "$DD/mac" CODE_SIGNING_ALLOWED=NO)
-  xcodebuild "${args[@]}"
-  grep -q -E "Executed [0-9]+ tests" "$OUT/macos-tests.log" || return 1
-  ! grep -E "error: -\[StrandTests\." "$OUT/macos-tests.log" | grep -v -q "TodayCarryOverTests"
+              -derivedDataPath "$DD/mac" -jobs 4 CODE_SIGNING_ALLOWED=NO
+              BUNDLE_ID_PREFIX=com.noopapp.unittests)
+  xcodebuild "${args[@]}" || return 1
+  grep -Fq "Test Suite 'All tests' passed" "$OUT/macos-tests.log" &&
+    grep -Eq 'Executed [1-9][0-9]* tests?,.* 0 failures' "$OUT/macos-tests.log" &&
+    grep -Fq '** TEST SUCCEEDED **' "$OUT/macos-tests.log"
 }
 
 ios_build() {
   local args=(build -project Strand.xcodeproj -scheme NOOPiOS -destination "generic/platform=iOS Simulator"
-              -derivedDataPath "$DD/ios" CODE_SIGNING_ALLOWED=NO)
+              -derivedDataPath "$DD/ios" -jobs 4 CODE_SIGNING_ALLOWED=NO)
   xcodebuild "${args[@]}"
 }
 

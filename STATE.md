@@ -17,11 +17,16 @@ developer ZIP after a few nights. Keep personal files and their findings private
 [public release procedure](WORKFLOW.md#4-public-builds-for-android-macos-and-iphone) for everyone.
 
 **[Shared testing release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest), 25 Dec.**
-The iPhone IPA is build 442 and the universal Mac ZIP is build 199. Install over the existing app on iPhone
+The iPhone IPA is build 443 and the universal Mac ZIP is build 200. Install over the existing app on iPhone
 with the same Apple ID. Both APKs and Lift Log remain on the same page. Windows runs developer tests only.
-The Apple packages use `dee705e90`. The AltStore entry, main, public tag and release target are at `3469915f8`.
+The Apple packages use `a1b60c4a3`. The AltStore entry, main, public tag and release target are at `dadac45fb`.
 All five public downloads and the public feed matched the checked files. The in-app update check still targets
 the original project. Use the shared page until both app checks can be migrated and tested.
+
+The [permission review](audits/permissions-2026-12-25.md) covers setup, alarms and paused GPS workouts.
+Mac tests run separately from the normal app. Use the [verification procedure](WORKFLOW.md#2-verification)
+and [preview compiler output](WORKFLOW.md#8-caches) before cleanup. Build outputs were cleared after
+checking the release. Run verification to regenerate the app before a new simulator walk.
 
 The [morning review](audits/morning-evidence-2026-12-25.md) covers the simulator, public sleep data,
 step history and sources. Prioritize improvements to existing features. There was no hardware or firmware
@@ -42,7 +47,7 @@ a single empty transfer.
    edited sleep fields can coexist with heart metrics from the original interval. See the acceptance test in
    [the review](audits/whoop5-2026-12-14/README.md). A controlled Swift replay now reproduces the disagreement in the session, persisted daily row, Charge and next baseline inputs across two writes. See the [experiment](audits/whoop5-2026-12-14/feedback.md#following-a-manual-edit-through-charge). The [additional probe](audits/morning-evidence-2026-12-25.md#a-sleep-edit-with-sparse-beats-a-nap-or-late-data) covers late and sparse inputs, a nap and an import on the same clock. The production fix is still open.
 1. **Sync, steps and sleep feedback**
-   - Build 442 dates carried readings and avoids stale guidance. Apple Today and Sleep mark active and
+   - Since build 442, NOOP dates carried readings and avoids stale guidance. Apple Today and Sleep mark active and
      pending transfers using known state. Check coverage after a disconnect or restart and through the
      next completed computation. Extend a tested rule to every reader, including morning check-ins,
      notifications, widgets and Android. A live pulse and a successful transfer are separate observations.
