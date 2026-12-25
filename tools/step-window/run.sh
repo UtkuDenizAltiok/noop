@@ -17,7 +17,7 @@ import sys
 
 source = Path("Strand/Data/StepCalibration.swift").read_text()
 start = source.index("enum StepCalibration {")
-end = source.index("    /// The last stored result", start)
+end = source.index("    // Only the iPhone learns", start)
 Path(sys.argv[1]).write_text("import Foundation\nimport StrandAnalytics\nimport WhoopProtocol\n" +
                             source[start:end] + "}\n")
 PYPAIR
@@ -37,10 +37,12 @@ if "await intelligence.analyzeRecent()" not in cal or "for offset in 0..<maxDays
 start = cal.index("enum StepCalibration {")
 end = cal.index("    /// Freeze the active strap", start)
 days, = re.findall(r"func analyzeRecent\(maxDays: Int = (\d+),", engine)
-line, = re.findall(r"^ +let scaled = Int\(.*profile\.stepTicksPerStep.*$", workout, re.M)
-Path(sys.argv[1]).write_text("import Foundation\nimport StrandAnalytics\n" + cal[start:end] + "}\n" +
+scales = cal[cal.index("    struct Scales:"):cal.index("    static var book:")]
+if "let scaled = scales.count(ticks: [owner: ticks])" not in workout:
+    raise SystemExit("Review the workout call site")
+Path(sys.argv[1]).write_text("import Foundation\nimport StrandAnalytics\n" + cal[start:end] + scales + "}\n" +
     f"let window = {days}\nfunc workoutCount(ticks: Int, profile: UserProfile) -> Int " +
-    "{\n" + line + "\n    return scaled\n}\n")
+    "{\n    StepCalibration.Scales(manual: profile.stepTicksPerStep).count(ticks: [\"fixture\": ticks])\n}\n")
 PY
 fi
 swiftc -parse-as-library -O -I "$r" -I "$cache/checkouts/GRDB.swift/Sources/CSQLite" \

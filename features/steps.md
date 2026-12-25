@@ -8,9 +8,11 @@ done in the session after his two weeks of wear, with verification. **This page 
 
 - **The strap is the only source of daily steps.** A WHOOP 5.0/MG reports a motion counter; `StepsCounter.
   stepsInWindow` keeps its increments only while the strap's own activity class is walking or running (all
-  increments for legacy unclassed data). Steps = ticks ÷ `ProfileStore.stepTicksPerStep` (the "divisor"; default
-  1.0). The divisor is in the engine's config signature (`IntelligenceEngine` "stepTicksPerStep"), so a change
-  re-scores the analysis window; `WorkoutDetailView` divides a workout's ticks at display.
+  increments for legacy unclassed data). Divide ticks by the scale for the source. The manual fallback
+  is in the profile and defaults to 1.0. On iPhone with automatic calibration on, each strap can learn
+  its own scale. The daily cache includes the selected scale. For a day with multiple sources, count
+  each segment under its own strap, add its fractional steps and round once. Workout details use the
+  workout source. Mac and Android keep the manual scale.
 - **The iPhone calibrates the divisor, iOS only** (`Strand/Data/StepCalibration.swift`, `StepCalibrationViews.swift`,
   `StrandTests/StepCalibrationTests.swift`). It reads the phone's own motion chip through Core Motion
   (`WorkoutPedometer.steps` → `CMPedometer.queryPedometerData`), **not the Health app**: Health mixes sources (an
@@ -18,8 +20,8 @@ done in the session after his two weeks of wear, with verification. **This page 
   itself. The motion chip keeps 7 days and answers any span, so minute resolution exists; NOOP deliberately uses
   15-minute windows because single minutes are dominated by edge effects (walk start/stop, the two devices'
   clocks, the strap's history arriving in chunks).
-- **When NOOP learns a scale.** With iPhone calibration enabled, foreground runs are at least 20 hours
-  apart. NOOP looks back seven days. Each 15-minute comparison needs ≥ 500 phone steps, ≥ 100 strap
+- **When NOOP learns a scale.** With iPhone calibration enabled, foreground runs for the same strap are at least
+  20 hours apart. NOOP looks back seven days. Each 15-minute comparison needs ≥ 500 phone steps, ≥ 100 strap
   ticks and, from build 444, all 901 one-second strap timestamps including both endpoints. These
   are conditions for comparison. They cannot establish continuous wear or that the phone was carried
   for the whole interval. At least eight eligible windows are needed. The median ticks per step must
@@ -27,6 +29,15 @@ done in the session after his two weeks of wear, with verification. **This page 
   Evidence for using the phone as the reference: phone apps −6.7 to +6.2 %, wrist devices −22.7 to −1.5 % of
   observed treadmill steps (Case et al., JAMA 2015;313:625-626). The windows of the last run are kept for the
   developer file (`steps.phoneCalibration.windows`, read by `tools/lab.py`).
+
+### Changing straps from iPhone 445
+
+Store each automatic fit and its retry time locally, separate from the portable manual fallback.
+A failed attempt keeps that source's prior fit. Turning automatic calibration off selects manual
+scaling. The source keys stay out of exports and backups. For a legacy scale, require the stored pairs
+to reproduce the fit, the current setting to match and exactly one source to reproduce the ticks in
+eight complete windows. Without that evidence leave the old setting alone. Two physical straps that
+use one stored identifier remain indistinguishable by this check.
 
 ## Edge cases checked (28 Nov, updated 25 Dec)
 
@@ -55,8 +66,10 @@ done in the session after his two weeks of wear, with verification. **This page 
    exact coverage inside each interval before admitting a pair. The [interrupted walk experiment](../audits/seven-projects-2026-12-25.md#a-walk-with-a-missing-middle)
    reproduced a biased result even for eight matching ratios. Full coverage is deliberately strict.
    A single missing second can defer learning and a source with a lower cadence may never qualify.
-   No daily counting threshold changed. See the [day boundary experiment](../audits/seven-projects-2026-12-25.md#the-same-seven-hours-can-be-treated-differently)
-   before any work on which sleep opens a step cycle.
+   The [follow-up](../audits/measurement-continuity-2026-12-25.md) keeps the walking thresholds.
+   A main sleep lasting at least three hours that reaches local midnight can open a step cycle even
+   with an early bedtime. Daytime sleep can qualify with a matching learned sleep schedule.
+   Explicit naps stay excluded.
 3. **Older days can keep the earlier factor** (14 Dec, code trace). A change of 0.02 in the divisor is an
    absolute change and can mean different percentages. The [26-day experiment](../audits/morning-evidence-2026-12-25.md#why-a-step-recalibration-cannot-safely-rewrite-every-old-day)
    reproduced the difference on 25 Dec. The isolated preview fixed three synthetic daily totals with a

@@ -101,8 +101,10 @@ migrations) and are not repeated here. Feature rules live with their feature in 
   respiration weight 0.3 (DREAMT, 30 Sep); persistent onset and wake rescoring (27 Nov); details in History and
   the code's doc comments. DREAMT is restricted: the owner registers and downloads it himself (never his
   credentials in an agent's hands); it is used locally and reported only as aggregates.
-- **Android is tested on GitHub, not on the Mac (28 Sep).** Android CI on the repository for every Kotlin change;
-  a run meant to fail is announced to Utku first (each failure emails him).
+- **Android stays on GitHub (28 Sep, confirmed 25 Dec).** Use Android CI for Kotlin changes, including
+  compilation and JVM tests. Build the two APKs in the shared testing workflow. No local Android tools,
+  emulator or extra device simulation. Follow up on Android user reports as they arrive. Announce any
+  intentionally failing remote run first because GitHub emails the owner.
 - **Keep the whole project simple without reducing quality (8 Oct).** One authoritative home per subject; remove
   proven-obsolete material after checking references, keep practical guides.
 - **English first; translations at the lowest priority (8 Oct).** New strings still get all nine locales because

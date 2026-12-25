@@ -34,6 +34,12 @@ struct SleepBoundaryCheck {
                 let aligned = SleepStageTotals.mainNightGroupIndices(
                     [sleep], offsetSec: offset, habitualMidsleepSec: trained) == [0]
                 if opens(block, habitual: trained) != aligned { shiftDifferent += 1 }
+                // A regular schedule and crossing midnight are each sufficient timing evidence.
+                // Keep reporting unconstrained calendar-day disagreement, even when intentional.
+                if (end >= midnight + 86400 && !opens(block)) || !opens(block, habitual: trained) {
+                    print("Missing early or habitual main sleep", minute)
+                    exit(1)
+                }
 
                 let earlier = Block(onset: start, end: end, editedOnset: start - 1800)
                 let later = Block(onset: start, end: end, editedOnset: start + 1800)

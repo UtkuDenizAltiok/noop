@@ -1,19 +1,48 @@
 #!/usr/bin/env bash
-# Check the testing-latest release against an expected testing-build commit, the way ship-build.sh does, and look
-# for an expected English string in the .ipa's German strings (proof the new build's strings shipped).
-#   bash release-check.sh <expected-sha> "<english key>"
-set -uo pipefail
-FORK=UtkuDenizAltiok/noop SHA=$1 KEY=$2
-target=$(gh release view testing-latest --repo "$FORK" --json targetCommitish --jq .targetCommitish)
-rid=$(gh api "repos/$FORK/releases" --jq '.[] | select(.tag_name == "testing-latest") | .id' | head -1)
-gh api "repos/$FORK/releases/$rid/assets" --jq '.[] | select(.state == "uploaded") | "\(.name) \(.size) \(.updated_at)"'
-echo "target ${target:0:8} (expected ${SHA:0:8})"; [ "$target" = "$SHA" ] || { echo "WRONG TARGET"; exit 1; }
-ipa=$(gh api "repos/$FORK/releases/$rid/assets" --jq '.[] | select(.name | test("^NOOP-ios-unsigned-.*\\.ipa$")) | .name' | head -1)
-code=$(curl -s -o /dev/null -I -L -w '%{http_code}' "https://github.com/$FORK/releases/download/testing-latest/$ipa")
-echo "ipa $ipa HTTP $code"; [ "$code" = 200 ] || exit 1
-D=$(mktemp -d "${TMPDIR:-/tmp}/ipa.XXXXXX"); curl -s -L -o "$D/app.ipa" "https://github.com/$FORK/releases/download/testing-latest/$ipa"
-shasum -a 256 "$D/app.ipa" | cut -c1-16
-unzip -q -o "$D/app.ipa" 'Payload/*/de.lproj/Localizable.strings' -d "$D" 2>/dev/null
-F=$(find "$D/Payload" -path '*de.lproj/Localizable.strings' | head -1)
-if [ -n "$F" ] && plutil -convert json -o - "$F" | /opt/homebrew/bin/python3.12 -c "import json,sys; d=json.load(sys.stdin); k=sys.argv[1]; print('de string:', d.get(k, 'MISSING'))" "$KEY"; then :; else echo "no de.lproj strings found"; fi
-rm -rf "$D"
+# Verify a rolling release and a distinct German translation in its public IPA.
+# Usage: bash dist/tools/release-check.sh <expected-sha> "<english key>"
+set -euo pipefail
+fork=UtkuDenizAltiok/noop
+sha=$(git rev-parse --verify "$1^{commit}")
+key=${2:?Missing English translation key}
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp/release.json" "$tmp/app.ipa"; rmdir "$tmp"' EXIT
+gh api "repos/$fork/releases/tags/testing-latest" > "$tmp/release.json"
+test "$(gh api "repos/$fork/git/ref/tags/testing-latest" --jq .object.sha)" = "$sha"
+ipa=$(python3.12 -I - "$tmp/release.json" "$sha" <<'PY'
+import json, re, sys
+from pathlib import Path
+release = json.loads(Path(sys.argv[1]).read_text())
+if release["target_commitish"] != sys.argv[2] or release["draft"] or not release["prerelease"]:
+    sys.exit("Wrong release target or visibility")
+assets = release["assets"]
+if len(assets) != 5 or any(a["state"] != "uploaded" or not a["size"] for a in assets):
+    sys.exit("Expected five complete uploads")
+phones = [a["name"] for a in assets if a["name"].endswith(".ipa")]
+if len(phones) != 1 or not re.fullmatch(r"NOOP-ios-unsigned-v\d+\.\d+\.\d+\.ipa", phones[0]):
+    sys.exit("Unexpected iPhone download")
+print(phones[0])
+PY
+)
+url="https://github.com/$fork/releases/download/testing-latest/$ipa"
+http=$(curl --fail --silent --show-error --location --retry 2 --max-time 180 --proto '=https' \
+    --output "$tmp/app.ipa" --write-out '%{http_code}' "$url")
+test "$http" = 200
+python3.12 -I - "$tmp" "$ipa" "$key" <<'PY'
+import hashlib, json, plistlib, sys, zipfile
+from pathlib import Path
+tmp, name, key = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+release = json.loads((tmp / "release.json").read_text())
+asset = next(a for a in release["assets"] if a["name"] == name)
+path = tmp / "app.ipa"
+with path.open("rb") as stream:
+    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+if path.stat().st_size != asset["size"] or "sha256:" + digest != asset["digest"]:
+    sys.exit("Downloaded IPA differs from the release")
+with zipfile.ZipFile(path) as package:
+    de = plistlib.loads(package.read("Payload/NOOP.app/de.lproj/Localizable.strings"))
+    if not de.get(key, "").strip() or de[key] == key:
+        sys.exit("Missing German translation for the chosen key")
+print("Five files on", release["target_commitish"], "and public download checked", name, digest[:16])
+print("German translation", de[key])
+PY

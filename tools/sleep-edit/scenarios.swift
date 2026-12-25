@@ -36,7 +36,7 @@ struct Scenarios {
         let interior = beats(a, b, swing: 10)
         let napBeats = beats(nap, napEnd, swing: 30)
         let stages = String(decoding: try JSONEncoder().encode(block(a, b).stages), as: UTF8.self)
-        let id = "computed-fixture", vendor = "import-fixture"
+        let id = "fixture-noop", vendor = "import-fixture"
         let db = try await WhoopStore.inMemory()
         let imported = CachedSleepSession(startTs: start, endTs: end, efficiency: 0.91, restingHr: 57,
                                          avgHrv: 44, stagesJSON: nil)
@@ -59,10 +59,10 @@ struct Scenarios {
                       ("with nap", prior + interior + napBeats, true), ("nap and sparse night", prior + napBeats, true)]
         for (index, trial) in trials.enumerated() {
             let (label, rr, hasNap) = trial
-            func analyze(_ lo: Int, _ hi: Int) -> AnalyticsEngine.DayResult {
+            func analyze(_ lo: Int, _ hi: Int, _ edits: [CachedSleepSession] = []) -> AnalyticsEngine.DayResult {
                 let windows = [block(lo, hi)] + (hasNap ? [block(nap, napEnd)] : [])
                 return AnalyticsEngine.analyzeDay(day: day, hr: hr, rr: rr, profile: UserProfile(),
-                    tzOffsetSeconds: 0, providedSleep: windows)
+                    tzOffsetSeconds: 0, providedSleep: windows, correctedSleep: edits)
             }
             let original = analyze(start, end)
             let clipped = analyze(a, b)
@@ -76,9 +76,12 @@ struct Scenarios {
                                             newStartTs: a, newEndTs: b, stagesJSON: stages)
             }
             let edit = try await stored(id)
-            let actual = EngineProbe().sleepEditedDaily(original.daily, detected: original.cachedSleep,
-                         editsByStart: [start: edit], habitualMidsleepSec: nil)
-            try await db.upsertSleepSessions([originalRow], deviceId: id)
+            let scored = analyze(start, end, [edit])
+            let actual = EngineProbe().sleepEditedDaily(scored.daily, detected: scored.cachedSleep,
+                         editsByStart: [a: edit], habitualMidsleepSec: nil)
+            guard let fresh = scored.cachedSleep.first(where: { $0.startTs == a }) else { throw Failure.setup }
+            try await db.updateEditedSleepVitals(deviceId: id, detectedStartTs: start, start: a, end: b,
+                                                  efficiency: fresh.efficiency, restingHr: fresh.restingHr, avgHrv: fresh.avgHrv)
             let after = try await stored(id)
             guard after.userEdited, after.startTs == start, after.effectiveStartTs == a,
                   after.endTs == b, after.stagesJSON == stages else { throw Failure.changedBounds }

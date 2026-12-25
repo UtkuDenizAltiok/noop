@@ -5,6 +5,13 @@ written by the architect). **Status: built by worker 2 on `feat/high-hr-warning`
 in `testing-stack` `25aa5f38` and phone build `218aec72`. Hardware-checked on Utku's WHOOP 5.0 on 12 and 14 Nov:
 all five checks pass on the strap-log evidence (§12). Two small follow-ups (W1, W2) are open.**
 
+### Changing devices from iPhone 445 and Mac 201
+
+Changing the active source clears the warning interval, current episode and last vibration result.
+The next strap supplies its own readings before a warning is possible. A brief gap on the same
+source keeps the existing coverage rule. An invalid pulse during that gap leaves the monitor waiting.
+The limits, duration and repeat timing are unchanged.
+
 ## 1. What Utku asked for
 
 - The wearer enters a heart rate and a duration (his example: 110 bpm for 90 seconds).

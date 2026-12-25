@@ -17,19 +17,27 @@ developer ZIP after a few nights. Keep personal files and their findings private
 [public release procedure](WORKFLOW.md#4-public-builds-for-android-macos-and-iphone) for everyone.
 
 **[Shared testing release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest), 25 Dec.**
-The iPhone IPA is build 444 and the universal Mac ZIP is build 200. Install over the existing app on iPhone
-with the same Apple ID. Both APKs and Lift Log remain on the same page. Windows runs developer tests only.
-The iPhone source is `e3165cf5c`. Mac 200 remains from `a1b60c4a3`. The AltStore entry, main,
-public tag and release target are at `555268659`.
-All five public downloads and the public feed matched the checked files. The in-app update check still targets
-the original project. Use the shared page until both app checks can be migrated and tested.
+The verified [GitHub build](https://github.com/UtkuDenizAltiok/noop/actions/runs/51831608693) contains
+iPhone 445, universal Mac 201, Android 560 in regular and debug variants and the Lift Log template.
+Install over the existing iPhone app in AltStore with the same Apple ID. Keep the widget. Open NOOP
+once after installing. Older versions need the direct link. These builds now check this release page
+using the platform's own build number. Windows runs developer tests only.
+
+All four app downloads were rebuilt from `8e721e53a`. The AltStore entry, main, public tag and
+release target are at `41201121a`. The only follow-up change was the exact hosted size. All five
+public downloads and the public feed matched the verified files. GitHub Actions works again.
+
+The [latest review](audits/measurement-continuity-2026-12-25.md) covers corrected sleep and heart
+readings, the step day, changing straps and high heart rate alerts. An explicit sleep edit now
+recomputes the affected heart readings before Charge and later baselines when the underlying samples
+are available. A morning estimate stays separate. Calibration on iPhone is now per stored source.
+Preserve an ambiguous old setting. Never bulk-rescale older days without evidence for each source and
+the original divisor. The warning history resets on a change of active source.
 
 The [review of seven projects](audits/seven-projects-2026-12-25.md) covers the iPhone step comparison
 and widgets. The phone needs a full interval before a walk can influence calibration. Daily steps are
 still strap-only. Open the app once after updating. Widget pulses expire by receipt time, daily
 scores use the selected date, and pairing alone cannot light the connection indicator.
-A secondhand strap can still inherit the current profile scale. Never overwrite it before checking
-the source, a deliberate manual choice and fresh paired walks. No firmware or live band was tested.
 
 The [permission review](audits/permissions-2026-12-25.md) covers setup, alarms and paused GPS workouts.
 Mac tests run separately from the normal app. Use the [verification procedure](WORKFLOW.md#2-verification)
@@ -41,9 +49,8 @@ step history and sources. Prioritize improvements to existing features. There wa
 test. A live pulse alone cannot tell whether saved history syncs. Avoid drawing a firmware conclusion from
 a single empty transfer.
 
-- GitHub Actions declined the testing build and Android CI with HTTP 422 on 25 Dec despite reporting
-  enabled. The APKs retain their original code and build inputs from `d0b8954e`. No Android runtime test.
-  Retry Android CI before Kotlin work.
+- The owner confirmed GitHub-only Android checks. Keep the two APKs
+  together and use no Android emulator. See [Workflow](WORKFLOW.md#2-verification).
 - **What 13.0.0 holds beyond 12.0.0:** Simple mode v6 (steps 1–7), the high heart rate warning, the developer loop
   (morning check-in, developer export), the sleep onset and the wake rescoring (PSG-measured), "fell asleep / woke",
   the nap questions, one sleep need (own or automatic by age), the Sleep Regularity Index in Rest, the week's WHO
@@ -51,9 +58,6 @@ a single empty transfer.
 
 ### Open work, in order
 
-0. **Corrected sleep times and heart metrics** (14 Dec). In both implementations of `sleepEditedDaily`,
-   edited sleep fields can coexist with heart metrics from the original interval. See the acceptance test in
-   [the review](audits/whoop5-2026-12-14/README.md). A controlled Swift replay now reproduces the disagreement in the session, persisted daily row, Charge and next baseline inputs across two writes. See the [experiment](audits/whoop5-2026-12-14/feedback.md#following-a-manual-edit-through-charge). The [additional probe](audits/morning-evidence-2026-12-25.md#a-sleep-edit-with-sparse-beats-a-nap-or-late-data) covers late and sparse inputs, a nap and an import on the same clock. The production fix is still open.
 1. **Sync, steps and sleep feedback**
    - Since build 442, NOOP dates carried readings and avoids stale guidance. Apple Today and Sleep mark active and
      pending transfers using known state. Check coverage after a disconnect or restart and through the
@@ -62,10 +66,9 @@ a single empty transfer.
    - The older-day issue is now [reproduced](features/steps.md). A blind rescale can corrupt partial days.
      Check strap changes and original factor provenance before any write. Preserve incomplete and imported
      days. Keep daily steps strap-only. Leave walking thresholds unchanged.
-   - [Cycle boundaries](audits/seven-projects-2026-12-25.md#the-same-seven-hours-can-be-treated-differently)
-     can differ from Sleep for an early bedtime. Reproduce with `bash dist/tools/step-window/run.sh --boundaries`
-     after building the night lab. Protect explicit naps, verify ownership of each day and test shift work
-     on both platforms before changing the selector.
+   - [Cycle boundaries](audits/measurement-continuity-2026-12-25.md) still differ from Sleep on
+     wholly daytime blocks with no learned schedule. Protect explicit naps. Test overnight schedule
+     changes and changes of time zone before weakening that distinction.
 2. **F11, one-decimal parity** (cosmetic): 97 Swift and 80 Kotlin sites print one-decimal figures; at a value just
    under a half (0.15 is stored as 0.1499…) Swift's `%.1f` and Java's `String.format` can print different last
    digits. No score or stored value is affected; the iPhone shows the Swift side. Pair the shared figures, one
@@ -112,10 +115,7 @@ Work only on the next owner message. From the app checkout run `bash dist/tools/
 Start with an offered export or phone symptom, especially whether a fresh disconnected interval subsequently
 appears in history on a WHOOP 5.0. No extra export is required.
 
-Otherwise retry Android CI and trace the [manual sleep edit](audits/whoop5-2026-12-14/feedback.md#following-a-manual-edit-through-charge).
-Run `bash dist/tools/night-lab/run.sh --demo --count 3` followed by
-`bash dist/tools/sleep-edit/run.sh --require-consistent` (known failure) and
-`bash dist/tools/sleep-edit/run.sh --clipped-inputs` (diagnostic control passes).
-Run `bash dist/tools/sleep-edit/run.sh --scenarios` and port the sparse, late, nap and imported controls to Kotlin.
-Use both cached and fresh raw inputs through session persistence and the baseline fold. A daily-only adjustment would still leave stale session and
-baseline inputs. Keep scoring code unchanged until both implementations can be tested.
+Otherwise follow one known, synthetic disconnect through the history transfer, app restart and the
+next full scoring pass. Trace what Today, Sleep, the morning check-in and the widget can actually
+know at each step. A pulse alone does not establish that the saved data arrived. Keep developer
+exports optional. See the [synthetic regression commands](audits/measurement-continuity-2026-12-25.md#delivery-and-repeatability).

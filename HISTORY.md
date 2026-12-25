@@ -1,5 +1,18 @@
 # History
 
+- **25 Dec — corrected nights, step days, strap changes and restored releases.**
+  [The review](audits/measurement-continuity-2026-12-25.md) follows the corrected interval through
+  the session, Charge and baseline. The original eight-pass replay went from six disagreements to zero.
+  Both platforms matched across 25,920 step-day decisions. iPhone uses per-source automatic fits.
+  Apple warnings clear on a device change. All optional update checks read this project's release.
+  Recovered GitHub Actions through the fork acknowledgement, kept the Android method budget unchanged
+  and passed [Android CI](https://github.com/UtkuDenizAltiok/noop/actions/runs/51831609058) with six
+  skips. Full local verification passed with three skips. Reviewed Simple mode on two temporary iPhones
+  including the morning sheet. The [staged build](https://github.com/UtkuDenizAltiok/noop/actions/runs/51831608693)
+  preserved existing downloads through a Mac runner capacity cancellation. The retry completed iPhone
+  445, universal Mac 201 and both Android 560 APKs from `8e721e53a`. Verified all five public downloads
+  and the AltStore feed at `41201121a` and removed reproducible compiler output.
+
 - **25 Dec — complete walks and dated iPhone widgets.** [The seven-project review](audits/seven-projects-2026-12-25.md)
   led to build 444, with iPhone source `e3165cf5c` and the [shared release](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest)
   at `555268659`. An interrupted quarter cannot train the iPhone step scale. Widgets distinguish receipt,

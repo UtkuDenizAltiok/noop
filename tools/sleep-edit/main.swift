@@ -58,29 +58,35 @@ struct EditProbe {
                                         newEndTs: b, stagesJSON: try stages(a, b))
             let rows = try await db.sleepSessions(deviceId: id, from: 0, to: end+1, limit: 3)
             guard rows.count == 1, let row = rows.first, row.startTs == start, row.userEdited,
-                  row.effectiveStartTs == a, row.endTs == b, let r = row.restingHr, let h = row.avgHrv,
+                  row.effectiveStartTs == a, row.endTs == b, row.restingHr == nil, row.avgHrv == nil,
                   let targetR = SleepStager.sessionRestingHR(start: a, end: b, hr: hr),
                   let targetH = SleepStager.sessionAvgHRV(start: a, end: b, rr: rr) else {
                 throw CocoaError(.coderReadCorrupt)
             }
-            print(name, "HRV stored/fresh", h, targetH, "RHR stored/fresh", r, targetR,
-                  r == targetR && abs(h-targetH) < 0.001 ? "consistent" : "mismatch")
+            print(name, "fresh HRV", targetH, "RHR", targetR)
             let minutes = Double(b-a) / 60
             let reference = score(daily(day, minutes, targetR, targetH))
-            // Positive control. Keep the same key and stage substitution, but pass the recalculated
-            // vitals into both writers. This does not change any app source.
-            let input = clippedInputs ? CachedSleepSession(startTs: start, endTs: end, efficiency: 1,
-                restingHr: targetR, avgHrv: targetH, stagesJSON: original.stagesJSON) : original
-            let detected = daily(day, 480, input.restingHr, input.avgHrv)
+            let input = SleepSession(start: start, end: end, efficiency: 1,
+                stages: AnalyticsEngine.decodeStages(original.stagesJSON),
+                restingHR: original.restingHr, avgHRV: original.avgHrv)
             for pass in 1...2 {
                 let current = try await db.sleepSessions(deviceId: id, from: 0, to: end+1, limit: 3)
                 guard let edited = current.first, current.count == 1 else { throw CocoaError(.coderReadCorrupt) }
-                let adjusted = EngineProbe().sleepEditedDaily(detected, detected: [input],
-                    editsByStart: [start: edited], habitualMidsleepSec: nil)
+                let pulse = clippedInputs ? hr.filter { $0.ts >= a && $0.ts < b } : hr
+                let beats = clippedInputs ? rr.filter { $0.ts >= a && $0.ts < b } : rr
+                let analyzed = AnalyticsEngine.analyzeDay(day: day, hr: pulse, rr: beats, profile: UserProfile(),
+                    tzOffsetSeconds: 0, providedSleep: [input], correctedSleep: [edited])
+                guard let fresh = analyzed.cachedSleep.first, fresh.startTs == a, fresh.endTs == b else {
+                    throw CocoaError(.coderReadCorrupt)
+                }
+                let adjusted = EngineProbe().sleepEditedDaily(analyzed.daily, detected: analyzed.cachedSleep,
+                    editsByStart: [a: edited], habitualMidsleepSec: nil)
                 let scored = score(adjusted)
                 try await db.persistComputedScores(dailyMetrics: [scored], metricPoints: [], provenance: [],
                                                    deviceId: id, from: day, to: day)
-                try await db.upsertSleepSessions([input], deviceId: id)
+                try await db.updateEditedSleepVitals(deviceId: id, detectedStartTs: start,
+                    start: a, end: b, efficiency: fresh.efficiency,
+                    restingHr: fresh.restingHr, avgHrv: fresh.avgHrv)
                 let saved = try await db.dailyMetrics(deviceId: id, from: day, to: day)
                 let after = try await db.sleepSessions(deviceId: id, from: 0, to: end+1, limit: 3)
                 guard after.count == 1, after.first?.effectiveStartTs == a, after.first?.endTs == b,

@@ -40,8 +40,15 @@ app targets. For another worktree: `NOOP_REPO=<path> bash dist/tools/verify.sh`.
   private preferences and test collectors. Never grant, revoke or reset a person's system permissions
   for a test. Treat an unexpected prompt as a defect. The Mac check requires a successful runner,
   a passing full suite and the completion marker.
-- **Android is tested on GitHub:** `gh workflow run "Android CI" --repo UtkuDenizAltiok/noop --ref <branch>` for any
-  change under `android/`; the phone build only assembles Android, so a broken Kotlin test would still ship green.
+- **Android is tested on GitHub.** Run `gh workflow run "Android CI" --repo UtkuDenizAltiok/noop --ref <branch>`
+  for changes under `android/`. Require a green result on the actual Kotlin changes. The workflow summary
+  reports JVM test counts and analysis method sizes. The testing build separately assembles and checks
+  both APKs. Do not install an Android SDK, run an emulator or add remote simulations.
+- **A fork can still block runs after the API says enabled.** If dispatch returns 422, compare the
+  repository Actions settings and workflow state with the signed-in [Actions page](https://github.com/UtkuDenizAltiok/noop/actions).
+  On 25 Dec the fork acknowledgement on that page was the missing step. Review the workflows before
+  re-enabling them. Verify by dispatching Android CI and checking its conclusion. Leave unrelated
+  disabled workflows and token permissions alone.
 - **Build both Apple targets locally** (`Strand` for macOS, `NOOPiOS` for iOS); nothing else compiles app-target
   Swift before shipping. `xcodegen` rewrites `StrandiOS/Resources/Info.plist`: `git checkout` it afterwards.
 - **A new test must be seen to fail:** copy the changed file aside with its sha256, break the rule, run the test,
@@ -57,6 +64,10 @@ app targets. For another worktree: `NOOP_REPO=<path> bash dist/tools/verify.sh`.
   simulator, installs the debug build and saves screenshots locally before removing only that simulator.
   It compares two captures of the central screen area and retries when content is blank or still moving.
   Inspect every screen. Stable captures can still show the wrong screen. Time of day can gate the check-in.
+  To check the morning sheet in the evening, prefix the demo command with
+  `SIMCTL_CHILD_TZ=America/Los_Angeles` if that zone is in the morning. Choose a zone where the
+  app sees about 10 or 11 am. This changes the launched process's local time zone for this test only.
+  Confirm the sheet actually appeared. The simulator status bar may still show the host time.
   Also check a retained demo store after time away.
   Keep examples synthetic. A simulator cannot establish how the strap syncs or how accurate its readings are.
 - **Report faithfully:** a failing step is named with its log; a skipped step is said to be skipped.
@@ -84,24 +95,38 @@ Android is an independent reimplementation; analytics and stored data must be by
 ## 4. Public builds for Android, macOS and iPhone
 
 `main` is the product and the build branch. The workflow "Testing build (fork)" builds iOS, macOS and Android from
-the ref it is given and recreates the shared public testing release at
+the ref it is given and refreshes the shared public testing release at
 `https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest` (bundle `com.noopapp.noop`, "NOOP Staging").
 
 1. `verify.sh` all steps passed on the commit; Android CI for Kotlin changes; a local Release iPhone build:
    `xcodebuild -project Strand.xcodeproj -scheme NOOPiOS -configuration Release -destination 'generic/platform=iOS'
    -derivedDataPath ~/Library/Caches/noop-handbook/build/release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
-   CODE_SIGN_IDENTITY="" build` (a failed CI build leaves the release empty).
+   CODE_SIGN_IDENTITY="" build`. Review the changes in `docs/releases/testing.md` before publishing.
 2. Refresh the rolling AltStore entry from the actual prepared package before final verification.
    Run `python3.12 -I dist/tools/testing-source.py "$ipa" YYYY-MM-DD` with the publication date.
    Check the version, release links and instructions in README and the iPhone guide. Fast-forward
    `main` to the verified commit and push it (never force-push `main`).
-3. `gh workflow run "Testing build (fork)" --repo UtkuDenizAltiok/noop --ref main`; about 30 minutes, the iPhone file
-   after about 15. Never run two at once: both rewrite the same release (cancel the older with `gh run cancel`).
+3. Run `gh workflow run "Testing build (fork)" --repo UtkuDenizAltiok/noop --ref main` once.
+   The current downloads stay available through compilation. The publish job waits for all three jobs,
+   checks the four staged packages plus the template with `Tools/testing-release.py`, updates changed
+   downloads in place and verifies the server digests before touching the tag and release notes.
+   The first line is machine-readable for update checks. Keep its three platform counters and order.
+   A file replacement is a separate operation for each download. Preserve a verified copy of the
+   previous set through the final public check. A failed upload needs inspection of all five files.
+   A change of filenames needs a deliberate release migration. Artifacts expire after one day.
+   A queued Mac job may be cancelled before it ever gets a runner. Check the job annotations and
+   whether any steps ran. For a confirmed capacity failure, wait for the other jobs to finish and
+   [retry the affected jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+   with `gh run rerun <run-id> --failed --repo UtkuDenizAltiok/noop`. Recheck every dependency and
+   the final set of artifacts. Reconcile any partial uploads before retrying a publication failure.
 4. `bash dist/tools/release-check.sh <main sha> "<a new English string>"`: the release targets that commit, five
    files, the `.ipa` downloads (HTTP 200), and the string's German translation is inside it.
    Also run the five-file check below. Check the AltStore entry against the final uploaded IPA with
    `python3.12 -I dist/tools/testing-source.py "$ipa" YYYY-MM-DD --check`. If packaging changed its size,
-   reconcile the feed and verify the actual public source before announcing the release.
+   reconcile only the size fields from the actual GitHub artifact, check the feed and commit.
+   Run the privacy check, push the metadata change, fast-forward the tag and update the release
+   target to match. Keep the executable source commit in the notes. Verify the public feed and
+   repeat the five-file and release checks on the final commit before announcing the release.
 5. Tell the owner plainly that the build is ready and whether it is **just update** (install over the app with
    AltStore; keeps everything) or **wipe and reinstall** (only for an edited shipped migration or a stored value
    changing meaning; a new migration never needs it). The 27 Nov 13.0.0 install was a deliberate fresh start.
