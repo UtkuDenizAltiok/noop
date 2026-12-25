@@ -1,3 +1,5 @@
-Correcting a sleep interval now refreshes the heart readings used for Charge when the underlying samples are available. Early nights and habitual daytime sleep can start a step day. iPhone learns each strap’s step calibration separately. Apple high heart rate alerts start fresh after a strap change.
+NOOP now uses the newest valid battery readings, even after a long sync. Stress updates when movement or beat intervals arrive after the pulse readings. Today and Stress use the same stored readings. Fitness age, VO₂ max and vitality follow the active band and ignore future dates.
 
-The optional update check follows this release page and looks for your platform’s build. These changes have been tested with automated tests and synthetic inputs. They still need a live WHOOP 5.0 check.
+On iPhone and Mac, a burst of syncs can share one refresh. Today and Sleep tell you when scores are still updating. Restoring the last sync time no longer starts a new refresh. If a sync changes the dashboard while you answer a check-in, NOOP keeps your answers and leaves out the mixed scores.
+
+The Bluetooth pairing process and firmware are unchanged. Tested with automated checks and synthetic data. Reconnection, background transfers and battery life still need a live WHOOP 5.0 check.
