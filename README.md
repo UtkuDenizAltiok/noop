@@ -235,6 +235,16 @@ NOOP is an independent, **experimental** project — capable, but a work in prog
 | **WHOOP 5.0 / MG** | 🧪 **Live heart rate works** (confirmed on real hardware). Pick "WHOOP 5.0 / MG" before connecting — and see the pairing note below, because you can't just scan for it. Deeper 5/MG metrics (recovery, strain, sleep) are still being mapped; there's an opt-in **Settings → Experimental** toggle for 5/MG owners who want to help document the protocol. |
 | **Oura Ring (Gen 3 measured; Ring 5 reported)** | 🧪 **Experimental, not a supported strap.** Pairs on **iOS / Android only** and reads real overnight data — heart rate, sleep stages, skin temperature, SpO₂, motion. The ring's night feeds the scorer, so a ring-only day gets a **Sleep** and a **Strain** score but **no Recovery** (it needs an HRV baseline the ring cannot provide), and some metrics are permanently out of reach. See **Oura ring support** below before you expect anything from it. |
 
+> ### Checking a used WHOOP 5.0
+>
+> Pairing and live heart rate alone cannot confirm that saved history works. With permission,
+> check the firmware version and confirm that a new period of your own recorded data appears
+> in NOOP after a sync. Respect the previous wearer's privacy. An already up-to-date strap
+> can return an empty sync. If you cannot test before purchase, arrange a return option.
+> [OpenStrap's compatibility reports](https://github.com/OpenStrap/edge#whoop-firmware-compatibility)
+> describe specific cases on 50.43.1.0 and 50.43.2.0. They cannot guarantee the result for another
+> band. NOOP does not install firmware.
+>
 > ### WHOOP 5.0 / MG analysis limits
 >
 > NOOP's analysis screens and algorithms can only be as complete as the sensor inputs it can

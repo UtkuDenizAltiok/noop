@@ -2,7 +2,7 @@
 
 All notable changes to NOOP. NOOP is an independent, experimental project — not the WHOOP app, and
 not affiliated with WHOOP. It reads a strap you own, on your own device, fully offline. Dates are
-approximate; downloads are on the [Releases](https://github.com/NoopApp/noop/releases) page.
+approximate; downloads are on the [Releases](https://github.com/UtkuDenizAltiok/noop/releases/tag/testing-latest) page.
 
 ## What to expect
 
@@ -31,6 +31,15 @@ independently from 27 November 2026 under the same PolyForm Noncommercial 1.0.0 
 - **Workouts against the WHO guideline.** The last 7 days count the minutes your heart rate spent at moderate and vigorous effort during workouts, and your days of strength training.
 - **Steps on the strap.** When the iPhone is with you on a walk it calibrates the strap's step count; days without the phone change nothing.
 - **A high heart rate warning, and a developer loop.** An optional strap buzz when your heart rate stays above a limit you set; a morning check-in and a developer export help improve NOOP from real nights.
+
+### 25 December 2026 · iPhone 442 and Mac 199
+
+- Today waits for the selected day's readings. A previous Charge can show its date without becoming training advice. WHOOP steps stay on their own day, including a real zero. Apple Health imports remain available separately.
+- A connected band may still owe you overnight history. Check the message on Today or Sleep and let the sync finish before acting on the scores. Simple mode recognizes returning wearers after an extended gap.
+- Sleep dates an earlier Rest score beside the ring. Stage totals without a reliable timeline appear as totals. A missing portion of the night no longer looks like a measured awakening.
+- Keep estimates in the optional morning check-in. Manual changes under Sleep can still leave heart readings and Charge based on the original interval. The editor now explains this limit.
+
+This update preserves stored data and scoring formulas. Android downloads are unchanged.
 
 ## 12.0.0: Today your way, heart rate any app can read, and Italian (all platforms)
 
