@@ -397,9 +397,33 @@ class Whoop5RRSqliteTest {
         ).use { it.executeUpdate() }
     }
 
+    @Test fun fingerprintSeeksOwnersAndIncludesLateAndQuarantinedRows() = runBlocking {
+        assertTrue(dao.analysisFingerprint().startsWith("v5|h0:0|"))
+        sql("INSERT INTO hrSample(deviceId,ts,bpm) VALUES ('',1,59), ('A',990,65), ('z',40,78), ('A',2,58)")
+        insertRr(1, 5, null, "A")
+        insertRr(2, 5, 0, "A")
+        insertRr(3, 5, 1, "z")
+        insertRr(4, 6, 1, "A")
+        insertRr(5, 7, 0, "z")
+        insertRr(6, 7, 1, "A")
+        insertRr(7, 8, 1, "A")
+        insertRr(8, null, 1, "A")
+        val first = dao.analysisFingerprint()
+        assertTrue(first.startsWith("v5|h4:990|"))
+        assertTrue(first.contains("|w52|w71|tagged6|w4history1|"))
+        sql("INSERT INTO hrSample(deviceId,ts,bpm) VALUES ('z',8,62)")
+        sql("UPDATE rrInterval SET tsSuspect=NULL WHERE ts=6")
+        val second = dao.analysisFingerprint()
+        assertTrue(second.startsWith("v5|h5:990|"))
+        assertTrue(second.contains("|w52|w72|tagged6|w4history1|"))
+    }
+
     @Test fun sourceFingerprintQueriesUseCoveringIndex() {
         val plan = query("EXPLAIN QUERY PLAN $ANALYSIS_FINGERPRINT_SQL") { it.getString("detail") }
-        assertEquals(4, plan.count { it.contains("USING COVERING INDEX rrInterval_source_suspect") })
+        assertTrue(plan.any { it.contains("hrSample") && it.contains("deviceId>?") })
+        assertTrue(plan.any { it.contains("hrSample") && it.contains("deviceId=?") })
+        assertEquals(6, plan.count { it.contains("USING COVERING INDEX rrInterval_source_suspect") })
+        assertEquals(2, plan.count { it.contains("rrInterval_source_suspect") && it.contains("tsSuspect=?") })
         assertFalse(plan.any { it.contains("SCAN rrInterval") })
     }
 

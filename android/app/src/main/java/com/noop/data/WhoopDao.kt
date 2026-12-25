@@ -9,11 +9,20 @@ import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+// The primary key is (deviceId, ts). Seek each source's last sample, including retired and
+// unregistered sources. MAX(ts) alone walks all samples. Count each tagged channel once and
+// subtract only suspect=1 so NULL stays usable. A single statement keeps all reads consistent.
 /** Kept as one compile-time constant so Room and the plain-JVM SQLite regression test execute the exact
  * same statement. Swift's twin lives in WhoopStore.analysisFingerprint(). */
 internal const val ANALYSIS_FINGERPRINT_SQL =
+    "WITH RECURSIVE hrOwners(owner) AS ( " +
+    "  SELECT MIN(deviceId) FROM hrSample " +
+    "  UNION ALL " +
+    "  SELECT (SELECT MIN(deviceId) FROM hrSample WHERE deviceId > hrOwners.owner) " +
+    "  FROM hrOwners WHERE owner IS NOT NULL " +
+    ") " +
     "SELECT 'v5|' || " +
-        "'h' || (SELECT COUNT(*) FROM hrSample) || ':' || (SELECT COALESCE(MAX(ts), 0) FROM hrSample) || '|' || " +
+        "'h' || (SELECT COUNT(*) FROM hrSample) || ':' || (SELECT COALESCE(MAX((SELECT MAX(ts) FROM hrSample WHERE deviceId = hrOwners.owner)), 0) FROM hrOwners) || '|' || " +
         "'p' || (SELECT COALESCE(MAX(rowid), 0) FROM ppgHrSample) || '|' || " +
         "'r' || (SELECT COALESCE(MAX(rowid), 0) FROM rrInterval) || '|' || " +
         "'x' || (SELECT COALESCE(MAX(rowid), 0) FROM respSample) || '|' || " +
@@ -23,12 +32,14 @@ internal const val ANALYSIS_FINGERPRINT_SQL =
         "'o' || (SELECT COALESCE(MAX(rowid), 0) FROM spo2Sample) || '|' || " +
         "'t' || (SELECT COALESCE(MAX(rowid), 0) FROM skinTempSample) || '|' || " +
         "'z' || (SELECT COALESCE(MAX(rowid), 0) FROM stepSample) || " +
-        "'|w5' || (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 5 AND (tsSuspect IS NULL OR tsSuspect <> 1)) || " +
-        "'|w7' || (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 7 AND (tsSuspect IS NULL OR tsSuspect <> 1)) || " +
-        "'|tagged' || (SELECT COUNT(*) FROM rrInterval WHERE srcChannel IN (5, 6, 7)) || " +
+        "'|w5' || (all5 - (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 5 AND tsSuspect = 1)) || " +
+        "'|w7' || (all7 - (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 7 AND tsSuspect = 1)) || " +
+        "'|tagged' || (all5 + all7 + (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 6)) || " +
         "'|w4history' || (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 8) || " +
         "'|registry' || (SELECT COALESCE(GROUP_CONCAT(identity, ';'), '') FROM " +
-        "(SELECT QUOTE(id) || ':' || QUOTE(brand) || ':' || QUOTE(model) || ':' || QUOTE(status) AS identity FROM pairedDevice ORDER BY id))"
+        "(SELECT QUOTE(id) || ':' || QUOTE(brand) || ':' || QUOTE(model) || ':' || QUOTE(status) AS identity FROM pairedDevice ORDER BY id)) " +
+        "FROM (SELECT (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 5) AS all5, " +
+        "             (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 7) AS all7) "
 
 /** Per-day, per-owner witness of every scored stream the HR fingerprint does NOT cover (#29).
  *

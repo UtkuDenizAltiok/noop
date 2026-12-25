@@ -4,6 +4,38 @@ import WhoopProtocol
 @testable import WhoopStore
 
 final class Whoop5RRStoreTests: XCTestCase {
+    func testFingerprintSeeksOwnersAndIncludesLateAndQuarantinedRows() async throws {
+        let store = try await WhoopStore.inMemory()
+        let empty = try await store.analysisFingerprint()
+        XCTAssertTrue(empty.hasPrefix("v5|h0:0|"))
+        let plan = try await store.registryWriter.read { db in
+            try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + WhoopStore.analysisFingerprintSQL)
+                .map { $0["detail"] as String }
+        }
+        XCTAssertTrue(plan.contains { $0.contains("hrSample") && $0.contains("deviceId>?") })
+        XCTAssertTrue(plan.contains { $0.contains("hrSample") && $0.contains("deviceId=?") })
+        XCTAssertFalse(plan.contains { $0.contains("SCAN rrInterval") })
+        try await store.registryWriter.write { db in
+            try db.execute(sql: """
+                INSERT INTO hrSample(deviceId,ts,bpm) VALUES ('',1,59), ('A',990,65), ('z',40,78), ('A',2,58);
+                INSERT INTO rrInterval(deviceId,ts,rrMs,seq,ord,srcChannel,tsSuspect) VALUES
+                ('A',1,888,0,0,5,NULL), ('A',2,888,0,0,5,0), ('z',3,888,0,0,5,1),
+                ('A',4,888,0,0,6,1), ('z',5,888,0,0,7,0), ('A',6,888,0,0,7,1),
+                ('A',7,888,0,0,8,1), ('A',8,888,0,0,NULL,1)
+                """)
+        }
+        let first = try await store.analysisFingerprint()
+        XCTAssertTrue(first.hasPrefix("v5|h4:990|"))
+        XCTAssertTrue(first.contains("|w52|w71|tagged6|w4history1|"))
+        try await store.registryWriter.write { db in
+            try db.execute(sql: "INSERT INTO hrSample(deviceId,ts,bpm) VALUES ('z',8,62)")
+            try db.execute(sql: "UPDATE rrInterval SET tsSuspect=NULL WHERE ts=6")
+        }
+        let second = try await store.analysisFingerprint()
+        XCTAssertTrue(second.hasPrefix("v5|h5:990|"))
+        XCTAssertTrue(second.contains("|w52|w72|tagged6|w4history1|"))
+    }
+
     private let id = "my-whoop"
     private func registry(_ store: WhoopStore, model: String, brand: String = "WHOOP") throws {
         try store.registryWriter.write { db in

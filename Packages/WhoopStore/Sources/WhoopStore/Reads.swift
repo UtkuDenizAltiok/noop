@@ -187,6 +187,39 @@ extension WhoopStore {
         }
     }
 
+    // The primary key is (deviceId, ts). Seek each source's last sample, including retired and
+    // unregistered sources. MAX(ts) alone walks all samples. Count each tagged channel once and
+    // subtract only suspect=1 so NULL stays usable. A single statement keeps all reads consistent.
+    static let analysisFingerprintSQL = """
+        WITH RECURSIVE hrOwners(owner) AS (
+          SELECT MIN(deviceId) FROM hrSample
+          UNION ALL
+          SELECT (SELECT MIN(deviceId) FROM hrSample WHERE deviceId > hrOwners.owner)
+          FROM hrOwners WHERE owner IS NOT NULL
+        )
+        SELECT
+          (SELECT COUNT(*) FROM hrSample) AS hc,
+          (SELECT COALESCE(MAX((SELECT MAX(ts) FROM hrSample WHERE deviceId = hrOwners.owner)), 0) FROM hrOwners) AS hm,
+          (SELECT COALESCE(MAX(rowid), 0) FROM ppgHrSample) AS p,
+          (SELECT COALESCE(MAX(rowid), 0) FROM rrInterval) AS r,
+          all5 - (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 5 AND tsSuspect = 1) AS w5,
+          all7 - (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 7 AND tsSuspect = 1) AS w7,
+          all5 + all7 + (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 6) AS w5tagged,
+          (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 8) AS w4history,
+          (SELECT COALESCE(GROUP_CONCAT(identity, ';'), '') FROM
+            (SELECT QUOTE(id) || ':' || QUOTE(brand) || ':' || QUOTE(model) || ':' || QUOTE(status) AS identity
+             FROM pairedDevice ORDER BY id)) AS registry,
+          (SELECT COALESCE(MAX(rowid), 0) FROM respSample) AS x,
+          (SELECT COALESCE(MAX(rowid), 0) FROM gravitySample) AS g,
+          (SELECT COALESCE(MAX(rowid), 0) FROM sleepStateSample) AS s,
+          (SELECT COALESCE(MAX(rowid), 0) FROM event) AS e,
+          (SELECT COALESCE(MAX(rowid), 0) FROM spo2Sample) AS o,
+          (SELECT COALESCE(MAX(rowid), 0) FROM skinTempSample) AS t,
+          (SELECT COALESCE(MAX(rowid), 0) FROM stepSample) AS z
+        FROM (SELECT (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 5) AS all5,
+                     (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 7) AS all7)
+        """
+
     /// Cross-device change detector for every raw stream that can change a daily score or sleep session.
     ///
     /// The original analysis watermark covered `hrSample` only. Historical offloads do not commit their
@@ -200,29 +233,7 @@ extension WhoopStore {
     /// Older persisted scores remain until explicitly rescored; raw legacy intervals stay on disk.
     public func analysisFingerprint() async throws -> String {
         try syncRead { db in
-            guard let row = try Row.fetchOne(db, sql: """
-                SELECT
-                  (SELECT COUNT(*) FROM hrSample) AS hc,
-                  (SELECT COALESCE(MAX(ts), 0) FROM hrSample) AS hm,
-                  (SELECT COALESCE(MAX(rowid), 0) FROM ppgHrSample) AS p,
-                  (SELECT COALESCE(MAX(rowid), 0) FROM rrInterval) AS r,
-                  (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 5
-                     AND (tsSuspect IS NULL OR tsSuspect <> 1)) AS w5,
-                  (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 7
-                     AND (tsSuspect IS NULL OR tsSuspect <> 1)) AS w7,
-                  (SELECT COUNT(*) FROM rrInterval WHERE srcChannel IN (5, 6, 7)) AS w5tagged,
-                  (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 8) AS w4history,
-                  (SELECT COALESCE(GROUP_CONCAT(identity, ';'), '') FROM
-                    (SELECT QUOTE(id) || ':' || QUOTE(brand) || ':' || QUOTE(model) || ':' || QUOTE(status) AS identity
-                     FROM pairedDevice ORDER BY id)) AS registry,
-                  (SELECT COALESCE(MAX(rowid), 0) FROM respSample) AS x,
-                  (SELECT COALESCE(MAX(rowid), 0) FROM gravitySample) AS g,
-                  (SELECT COALESCE(MAX(rowid), 0) FROM sleepStateSample) AS s,
-                  (SELECT COALESCE(MAX(rowid), 0) FROM event) AS e,
-                  (SELECT COALESCE(MAX(rowid), 0) FROM spo2Sample) AS o,
-                  (SELECT COALESCE(MAX(rowid), 0) FROM skinTempSample) AS t,
-                  (SELECT COALESCE(MAX(rowid), 0) FROM stepSample) AS z
-                """) else { return "" }
+            guard let row = try Row.fetchOne(db, sql: Self.analysisFingerprintSQL) else { return "" }
             let hc: Int = row["hc"], hm: Int = row["hm"]
             let keys = ["p", "r", "x", "g", "s", "e", "o", "t", "z"]
             let tails = keys.map { key -> String in
