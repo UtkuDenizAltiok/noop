@@ -25,7 +25,7 @@
           "date": "2026-12-25",
           "localizedDescription": "NOOP 13.0.0 (445). See the public testing release for changes and known issues.",
           "downloadURL": "https://github.com/UtkuDenizAltiok/noop/releases/download/testing-latest/NOOP-ios-unsigned-v13.0.0.ipa",
-          "size": 23072163,
+          "size": 23447688,
           "minOSVersion": "17.0"
         }
       ],
@@ -50,7 +50,7 @@
       "versionDate": "2026-12-25",
       "versionDescription": "NOOP 13.0.0 (445). See the public testing release for changes and known issues.",
       "downloadURL": "https://github.com/UtkuDenizAltiok/noop/releases/download/testing-latest/NOOP-ios-unsigned-v13.0.0.ipa",
-      "size": 23072163,
+      "size": 23447688,
       "minOSVersion": "17.0"
     }
   ],
