@@ -672,13 +672,22 @@ extension WhoopStore {
     /// Kotlin twin: `WhoopRepository.recentBatteryLevels`.
     public func recentBatteryLevels(deviceId: String, from: Int, to: Int, limit: Int) async throws -> [BatterySample] {
         try syncRead { db in
-            try Row.fetchAll(db, sql: """
-                SELECT ts, soc, mv FROM battery
-                WHERE deviceId = ? AND ts >= ? AND ts <= ? AND soc BETWEEN 0 AND 100
-                ORDER BY ts DESC LIMIT ?
-                """, arguments: [deviceId, from, to, limit])
-                .reversed().map { BatterySample(ts: $0["ts"], soc: $0["soc"], mv: $0["mv"]) }
+            let newest = try Self.fetchRecentBatteryLevels(
+                db, deviceId: deviceId, from: from, to: to, limit: limit)
+            return Array(newest.reversed())
         }
+    }
+
+    /// Indexed descending read. Only the bounded tail is reversed by the public accessor.
+    /// Kotlin twin: `WhoopDao.recentBatteryLevels`.
+    static func fetchRecentBatteryLevels(_ db: Database, deviceId: String, from: Int, to: Int,
+                                         limit: Int) throws -> [BatterySample] {
+        try Row.fetchAll(db, sql: """
+            SELECT ts, soc, mv FROM battery
+            WHERE deviceId = ? AND ts >= ? AND ts <= ? AND soc BETWEEN 0 AND 100
+            ORDER BY ts DESC LIMIT ?
+            """, arguments: [deviceId, from, to, limit])
+            .map { BatterySample(ts: $0["ts"], soc: $0["soc"], mv: $0["mv"]) }
     }
 
     public func batterySamples(deviceId: String, from: Int, to: Int, limit: Int) async throws -> [BatterySample] {

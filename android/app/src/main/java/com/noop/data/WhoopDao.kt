@@ -841,7 +841,6 @@ interface WhoopDao : DeviceRegistryDao {
     )
     suspend fun batterySamples(deviceId: String, from: Long, to: Long, limit: Int): List<BatterySample>
 
-    /** The repository restores chronological order. Swift twin: `WhoopStore.recentBatteryLevels`. */
     @Query(RECENT_BATTERY_SQL)
     suspend fun recentBatteryLevels(deviceId: String, from: Long, to: Long, limit: Int): List<BatterySample>
 
@@ -1141,7 +1140,6 @@ interface WhoopDao : DeviceRegistryDao {
     @Query("SELECT * FROM metricSeries WHERE deviceId = :deviceId AND key = :key ORDER BY day DESC LIMIT 1")
     suspend fun latestMetricSeriesRow(deviceId: String, key: String): MetricSeriesRow?
 
-    /** Source precedence is applied after this read. Swift twin: `WhoopStore.dashboardReadings`. */
     @Query(DASHBOARD_READINGS_SQL)
     fun dashboardReadingsFlow(
         active: String, firstDay: String, lastDay: String, through: String,

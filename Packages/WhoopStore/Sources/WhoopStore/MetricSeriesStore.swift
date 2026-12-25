@@ -72,22 +72,8 @@ extension WhoopStore {
     /// Kotlin twin: `WhoopRepository.dashboardReadingsFlow`.
     public func dashboardReadings(active: String, firstDay: String, lastDay: String, through: String) async throws -> [MetricPoint] {
         try syncRead { db in
-            let rows = try Row.fetchAll(db, sql: """
-                WITH sources(source) AS (
-                    SELECT :active UNION SELECT 'my-whoop'
-                    UNION SELECT :active || '-noop' UNION SELECT 'my-whoop-noop'
-                ), metrics(metric) AS (
-                    VALUES ('fitness_age'), ('vo2max_est'), ('vitality')
-                )
-                SELECT m.* FROM sources s CROSS JOIN metrics k CROSS JOIN metricSeries m
-                WHERE m.deviceId = s.source AND m.key = k.metric AND m.day = (
-                    SELECT MAX(d.day) FROM metricSeries d
-                    WHERE d.deviceId = s.source AND d.key = k.metric AND d.day <= :through
-                )
-                UNION ALL
-                SELECT * FROM metricSeries WHERE deviceId IN (:active, 'my-whoop')
-                    AND key = 'stress' AND day BETWEEN :firstDay AND :lastDay AND day <= :through
-                """, arguments: ["active": active, "firstDay": firstDay, "lastDay": lastDay, "through": through])
+            let rows = try Self.fetchDashboardRows(db, active: active, firstDay: firstDay,
+                                                    lastDay: lastDay, through: through)
             let priority = [active, "my-whoop", active + "-noop", "my-whoop-noop"]
             var latest: [String: (point: MetricPoint, rank: Int)] = [:]
             for row in rows {
@@ -102,6 +88,28 @@ extension WhoopStore {
             }
             return latest.values.map { $0.point }.sorted { ($0.day, $0.key) < ($1.day, $1.key) }
         }
+    }
+
+    /// A single consistent snapshot before resolving source priority.
+    /// Kotlin twin: `WhoopDao.dashboardReadingsFlow`.
+    static func fetchDashboardRows(_ db: Database, active: String, firstDay: String,
+                                   lastDay: String, through: String) throws -> [Row] {
+        try Row.fetchAll(db, sql: """
+            WITH sources(source) AS (
+                SELECT :active UNION SELECT 'my-whoop'
+                UNION SELECT :active || '-noop' UNION SELECT 'my-whoop-noop'
+            ), metrics(metric) AS (
+                VALUES ('fitness_age'), ('vo2max_est'), ('vitality')
+            )
+            SELECT m.* FROM sources s CROSS JOIN metrics k CROSS JOIN metricSeries m
+            WHERE m.deviceId = s.source AND m.key = k.metric AND m.day = (
+                SELECT MAX(d.day) FROM metricSeries d
+                WHERE d.deviceId = s.source AND d.key = k.metric AND d.day <= :through
+            )
+            UNION ALL
+            SELECT * FROM metricSeries WHERE deviceId IN (:active, 'my-whoop')
+                AND key = 'stress' AND day BETWEEN :firstDay AND :lastDay AND day <= :through
+            """, arguments: ["active": active, "firstDay": firstDay, "lastDay": lastDay, "through": through])
     }
 
     public func metricKeys(deviceId: String) async throws -> [String] {
