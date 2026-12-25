@@ -155,7 +155,8 @@ class StressWidgetStoredGateTest {
 
         assertTrue(
             "the screen's periodic re-read gate must use the union witness",
-            screen.contains("vm.repo.hrUnionFingerprint(vm.activeStrapId, window.fromEpochSecond, nowSeconds)"),
+            screen.contains("val source = effectiveActiveStrapId(publishedSource, vm.deviceId)") &&
+                screen.contains("vm.repo.hrUnionFingerprint(source, window.fromEpochSecond, nowSeconds)"),
         )
         assertTrue(
             "the worker's stored gate must route through storedFingerprint",

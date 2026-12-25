@@ -1418,7 +1418,7 @@ public final class BLEManager: NSObject, ObservableObject {
         Task { @MainActor [state] in
             // Never overwrite a value this session earned: a HISTORY_COMPLETE landing while the registry
             // read was in flight is newer than anything persisted, and must win.
-            if state.lastSyncedAt == nil { state.lastSyncedAt = seed }
+            state.restoreLastSync(seed)
         }
     }
 
@@ -1561,8 +1561,10 @@ public final class BLEManager: NSObject, ObservableObject {
         // estimate just cold-starts as before.
         let seedNow = Int(Date().timeIntervalSince1970)
         let fourteenDays = 14 * 24 * 3600
-        if let rows = try? await store.batterySamples(
-            deviceId: deviceId, from: seedNow - fourteenDays, to: seedNow, limit: 2000) {
+        let seedDevice = deviceId
+        if let rows = try? await store.recentBatteryLevels(
+            deviceId: seedDevice, from: seedNow - fourteenDays, to: seedNow, limit: LiveState.maxBatterySamples),
+           deviceId == seedDevice {
             let seed = rows.compactMap { row -> (ts: Int, soc: Double)? in
                 guard let soc = row.soc else { return nil }
                 return (ts: row.ts, soc: soc)
@@ -2844,7 +2846,7 @@ public final class BLEManager: NSObject, ObservableObject {
         if persistedSensorRows { consecutiveEmptyOffloads = 0 }
         else if consecutiveAutoContinues == 0 { consecutiveEmptyOffloads += 1 }
         if reason == "HISTORY_COMPLETE" {
-            state.lastSyncedAt = Date().timeIntervalSince1970
+            state.recordCompletedHistory(at: Date().timeIntervalSince1970)
             // #77 / #91: a sync that COMPLETED but discarded records must not read as a clean
             // "History synced" — the wording distinguishes bytes saved on this Mac from bytes the
             // full archive could not preserve, so "saved" is never claimed falsely.

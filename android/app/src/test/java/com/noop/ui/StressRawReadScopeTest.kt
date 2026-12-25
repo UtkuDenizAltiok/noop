@@ -20,14 +20,28 @@ class StressRawReadScopeTest {
     @Test
     fun intradayAndBaselineUseDeviceAwareRawReads() {
         val text = source().replace(Regex("\\s+"), " ")
-        assertTrue(text.contains("hrSamplesUnion(vm.activeStrapId"))
-        assertTrue(text.contains("rrIntervalsUnion(vm.activeStrapId"))
-        assertTrue(text.contains("gravitySamplesUnion(vm.activeStrapId"))
+        assertTrue(text.contains("val source = effectiveActiveStrapId(publishedSource, vm.deviceId)"))
+        assertTrue(text.contains("LaunchedEffect(source, lifecycleOwner)"))
+        assertTrue(text.contains("loadDaytimeCore(vm, source, personal)"))
+        assertTrue(text.contains("hrSamplesUnion(source, from, nowSeconds"))
+        assertTrue(text.contains("vm.repo, source, todayWindow.day"))
+        assertTrue(text.contains("rrIntervalsUnion(source, from, nowSeconds"))
+        assertTrue(text.contains("gravitySamplesUnion(source, from, nowSeconds"))
         assertFalse(Regex("(hrSamples|rrIntervals|gravitySamples)\\(\\s*\"my-whoop\"").containsMatchIn(text))
     }
 
     @Test
-    fun storedDailyStressRemainsCanonical() {
-        assertTrue(source().contains("metricSeries(\"my-whoop\", \"stress\""))
+    fun storedDailyStressUsesTheSharedFeedWithCanonicalFallback() {
+        val text = source()
+        assertTrue(text.contains("vm.dashboardReadings.collectAsStateWithLifecycle()"))
+        assertTrue(text.contains("it.source == source"))
+        // The SQL fixture also runs the production query with active, canonical and decoy rows.
+        val day = "2026-07-02"
+        val days = listOf(com.noop.data.DailyMetric(deviceId = "second", day = day))
+        val canonical = com.noop.data.MetricSeriesRow("my-whoop", day, "stress", 1.25)
+        val unrelated = canonical.copy(deviceId = "unrelated", value = 2.75)
+        val result = DashboardReadings.resolve("second", days, listOf(unrelated, canonical))
+        assertTrue(result.stress?.usingStored == true)
+        org.junit.Assert.assertEquals(1.25, result.stress!!.score, 0.0)
     }
 }

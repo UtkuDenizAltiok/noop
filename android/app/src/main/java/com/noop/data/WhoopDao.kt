@@ -9,6 +9,12 @@ import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+// Query in reverse index order so a dense 14-day window cannot evict the newest charge.
+// The repository reverses this bounded tail for the chronological discharge estimator.
+internal const val RECENT_BATTERY_SQL =
+    "SELECT * FROM battery WHERE deviceId = :deviceId AND ts >= :from AND ts <= :to " +
+        "AND soc BETWEEN 0 AND 100 ORDER BY ts DESC LIMIT :limit"
+
 // One subscription per visible dashboard. Bound Stress to the same day window as the
 // chart. Seek only the last row of each weekly series, even with years of imported data.
 internal const val DASHBOARD_READINGS_SQL = """
@@ -831,6 +837,9 @@ interface WhoopDao : DeviceRegistryDao {
             "ORDER BY ts ASC LIMIT :limit"
     )
     suspend fun batterySamples(deviceId: String, from: Long, to: Long, limit: Int): List<BatterySample>
+
+    @Query(RECENT_BATTERY_SQL)
+    suspend fun recentBatteryLevels(deviceId: String, from: Long, to: Long, limit: Int): List<BatterySample>
 
     @Query(
         "SELECT * FROM spo2Sample WHERE deviceId = :deviceId AND ts >= :from AND ts <= :to " +

@@ -584,8 +584,10 @@ fun TodayScreen(
     // reading lands ~every 8 min), when the link comes/goes, or when the strap generation resolves. Charging
     // hides it (no "X left" while topping up); a too-short discharge run returns null and the badge shows just
     // the %. Display rule: hours < 48 -> "~Nh left", else "~N days left"; null hides the estimate.
-    var batteryEstimateText by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(liveSnap.connected, liveSnap.batteryPct, liveSnap.whoop5, liveSnap.charging) {
+    val batteryOwner = effectiveActiveStrapId(cardSource, viewModel.deviceId)
+    val batteryRevision by viewModel.repo.batteryRevision.collectAsStateWithLifecycle()
+    var batteryEstimateText by remember(batteryOwner) { mutableStateOf<String?>(null) }
+    LaunchedEffect(batteryOwner, batteryRevision, liveSnap.connected, liveSnap.batteryPct, liveSnap.whoop5, liveSnap.charging) {
         batteryEstimateText = if (!liveSnap.connected || liveSnap.charging == true) {
             null
         } else {
@@ -596,7 +598,7 @@ fun TodayScreen(
                 val from = now - 14L * 86_400
                 // #1304/#512: a 2nd active strap banks its SoC under "whoop-<uuid>", so a "my-whoop" read
                 // returned empty and the runtime estimate went blank. Read the active strap's own battery.
-                val samples = viewModel.repo.batterySamples(viewModel.activeStrapId, from, now, limit = 2_000)
+                val samples = viewModel.repo.recentBatteryLevels(batteryOwner, from, now, limit = 2_000)
                     .mapNotNull { s -> s.soc?.let { s.ts to it } }
                 val rated = if (liveSnap.whoop5) BatteryEstimator.ratedLifeHoursWhoop5
                             else BatteryEstimator.ratedLifeHoursWhoop4
@@ -625,7 +627,10 @@ fun TodayScreen(
                         )
                     }
                 }
-            }.getOrNull()
+            }.getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                null
+            }
         }
     }
 

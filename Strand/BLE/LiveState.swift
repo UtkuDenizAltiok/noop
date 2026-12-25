@@ -562,7 +562,22 @@ public final class LiveState: ObservableObject {
 
     /// Wall time (unix seconds) of the last successfully-completed offload (a sync, even if nothing new
     /// came — i.e. caught up). Drives the sync tile + the staleness nudge.
-    @Published public var lastSyncedAt: TimeInterval?
+    @Published public private(set) var lastSyncedAt: TimeInterval?
+
+    private let completion = PassthroughSubject<TimeInterval, Never>()
+    var completedHistory: AnyPublisher<TimeInterval, Never> { completion.eraseToAnyPublisher() }
+
+    /// The launch refresh reads the existing store. Restoring a label must not start
+    /// another 120-day refresh, scoring request or write-back.
+    func restoreLastSync(_ stamp: TimeInterval) {
+        guard lastSyncedAt == nil else { return }
+        lastSyncedAt = stamp
+    }
+
+    func recordCompletedHistory(at stamp: TimeInterval) {
+        lastSyncedAt = stamp
+        completion.send(stamp)
+    }
 
     /// Set when an offload ended abnormally (the idle watchdog fired — the strap went quiet mid-sync),
     /// so a stalled history download isn't silent. Cleared by the next successful HISTORY_COMPLETE.
@@ -641,6 +656,7 @@ public final class LiveState: ObservableObject {
     /// Single funnel for battery readings — updates the published value AND notifies the hook,
     /// so both write sites (FrameRouter, BLEManager) drive the alert monitor identically.
     public func setBattery(_ pct: Double) {
+        guard (0...100).contains(pct) else { return }
         batteryPct = pct
         bankBatterySample(pct)
         onBatteryUpdate?(pct)
@@ -652,7 +668,14 @@ public final class LiveState: ObservableObject {
     /// any change in %, or enough elapsed time, banks a fresh point. The oldest readings fall off once the
     /// buffer is full. `now` is injectable so the estimate is unit-testable without a live clock.
     func bankBatterySample(_ pct: Double, now: Int = Int(Date().timeIntervalSince1970)) {
-        if let last = batterySamples.last, last.soc == pct, now - last.ts < 600 { return }
+        guard now >= 0, (0...100).contains(pct) else { return }
+        // The persisted series has a (device, second) key. Let a same-second
+        // correction replace its predecessor. A wall clock rollback must not let
+        // a future point override the current gauge until the clock catches up.
+        if let last = batterySamples.last, last.ts <= now, last.soc == pct, now - last.ts < 600 { return }
+        if let last = batterySamples.last, last.ts >= now {
+            batterySamples.removeAll { $0.ts >= now }
+        }
         batterySamples.append((ts: now, soc: pct))
         if batterySamples.count > Self.maxBatterySamples {
             batterySamples.removeFirst(batterySamples.count - Self.maxBatterySamples)
@@ -680,8 +703,10 @@ public final class LiveState: ObservableObject {
     /// Only banks the historical points that aren't already present, so calling it twice is idempotent.
     public func seedBatterySamples(_ seed: [(ts: Int, soc: Double)]) {
         guard !seed.isEmpty else { return }
-        let existing = Set(batterySamples.map { $0.ts })
-        let fresh = seed.filter { !existing.contains($0.ts) }
+        var existing = Set(batterySamples.map { $0.ts })
+        let fresh = seed.filter {
+            $0.ts >= 0 && (0...100).contains($0.soc) && existing.insert($0.ts).inserted
+        }
         guard !fresh.isEmpty else { return }
         batterySamples.append(contentsOf: fresh)
         batterySamples.sort { $0.ts < $1.ts }

@@ -169,10 +169,12 @@ class WhoopConnectionService : Service() {
     /** Platform-GPS wrapper (no Google Play Services). Lazily built — the service holds a Context. */
     private val locationTracker by lazy { LocationTracker(this) }
 
-    /** Last battery % the predictive runtime alert was evaluated at. The live-state flow emits far
-     *  more often than the strap's ~8-min battery cadence; gating the Room read + estimator fit on an
-     *  actual SoC change keeps the predictive path as cheap as the SoC-only alert beside it. */
-    private var lastRuntimeEvalPct: Int? = null
+    /** Distinguish a replacement strap, unplugging and a newly persisted reading at the
+     * same percentage without repeating the history query on every live heart frame. */
+    private data class RuntimeReading(
+        val device: String, val pct: Int, val charging: Boolean?, val whoop5: Boolean, val revision: Long,
+    )
+    private var lastRuntimeReading: RuntimeReading? = null
 
     /**
      * Last (SoC %, charging) pair the battery-alert policies were evaluated for, so they run on a CHANGE
@@ -422,21 +424,24 @@ class WhoopConnectionService : Service() {
 
                 // Predictive runtime alert (iOS/macOS twin: BatteryNotifier.onRuntimeEstimate):
                 // re-fit the "~X left" estimate from the persisted SoC series and warn at ≤24 h of
-                // runtime, whatever the strap generation. Evaluated only when the battery % actually
-                // changes (~8-min strap cadence), so the Room read + slope fit never rides every
-                // live-state emission. Same samples/rated inputs as the Today badge, so the alert can
-                // never disagree with the number on screen.
-                val runtimePct = state.batteryPct?.roundToInt()
-                if (runtimePct != null && runtimePct != lastRuntimeEvalPct) {
-                    lastRuntimeEvalPct = runtimePct
+                // runtime, whatever the strap generation. Evaluate only when the inputs change.
+                val app = application as NoopApplication
+                val runtime = state.batteryPct?.takeIf { it in 0.0..100.0 }?.let {
+                    RuntimeReading(app.activeDeviceId, it.roundToInt(), state.charging, state.whoop5Detected,
+                        repo.batteryRevision.value)
+                }
+                if (runtime == null) lastRuntimeReading = null
+                if (runtime != null && runtime != lastRuntimeReading) {
+                    lastRuntimeReading = runtime
                     runCatching {
                         val nowS = System.currentTimeMillis() / 1000
                         // #1304/#512: read the active strap's own SoC (banked under "whoop-<uuid>" for a
                         // 2nd strap), not the hardcoded canonical id. Same accessor as :606.
-                        val samples = repo.batterySamples((application as NoopApplication).activeDeviceId, nowS - 14L * 86_400, nowS, limit = 2_000)
+                        val samples = repo.recentBatteryLevels(runtime.device, nowS - 14L * 86_400, nowS, limit = 2_000)
                             .mapNotNull { s -> s.soc?.let { s.ts to it } }
                         val rated = if (state.whoop5Detected) BatteryEstimator.ratedLifeHoursWhoop5
                                     else BatteryEstimator.ratedLifeHoursWhoop4
+                        if (app.activeDeviceId != runtime.device) return@runCatching
                         val estimate = BatteryEstimator.estimate(samples, rated)
                         BatteryAlertNotifier.onRuntimeEstimate(
                             this@WhoopConnectionService,

@@ -334,6 +334,32 @@ final class ReadTests: XCTestCase {
         XCTAssertEqual(bat, [BatterySample(ts: 120, soc: 88.0, mv: 3900)])
     }
 
+    func testBatteryEstimateUsesTheNewestValidLevelsAndLeavesRawExportsAlone() async throws {
+        let store = try await seeded()
+        var history = (1...2010).map { BatterySample(ts: $0 * 480, soc: 16, mv: nil) }
+        let newest = [
+            BatterySample(ts: 2011 * 480, soc: 99, mv: nil),
+            BatterySample(ts: 2012 * 480, soc: 92, mv: nil),
+            BatterySample(ts: 2013 * 480, soc: 91.5, mv: nil)
+        ]
+        history += newest
+        history += [
+            BatterySample(ts: 2014 * 480, soc: nil, mv: 3900),
+            BatterySample(ts: 2015 * 480, soc: 101, mv: nil),
+            BatterySample(ts: 2016 * 480, soc: -1, mv: nil),
+            BatterySample(ts: 2017 * 480, soc: 0, mv: nil)
+        ]
+        _ = try await store.insert(Streams(battery: history), deviceId: "dev1")
+        _ = try await store.insert(Streams(battery: [BatterySample(ts: 2014 * 480, soc: 2, mv: nil)]), deviceId: "other")
+        let tail = try await store.recentBatteryLevels(deviceId: "dev1", from: 0, to: 2016 * 480, limit: 2000)
+        XCTAssertEqual(tail.count, 2000)
+        XCTAssertEqual(Array(tail.suffix(3)), newest)
+        let zero = try await store.recentBatteryLevels(deviceId: "dev1", from: 2013 * 480, to: 2017 * 480, limit: 1)
+        XCTAssertEqual(zero.first?.soc, 0)
+        let raw = try await store.batterySamples(deviceId: "dev1", from: 0, to: 2017 * 480, limit: 1)
+        XCTAssertEqual(raw.first?.ts, 120)
+    }
+
     func testStorageStats() async throws {
         let store = try await seeded()
         // Add one of each decoded raw stream so the count proves ALL of them are summed — including the

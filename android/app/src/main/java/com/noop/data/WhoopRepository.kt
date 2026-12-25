@@ -1581,6 +1581,9 @@ class WhoopRepository(
     suspend fun batterySamples(deviceId: String, from: Long, to: Long, limit: Int = DEFAULT_LIMIT) =
         dao.batterySamples(deviceId, from, to, limit)
 
+    internal suspend fun recentBatteryLevels(deviceId: String, from: Long, to: Long, limit: Int) =
+        dao.recentBatteryLevels(deviceId, from, to, limit).asReversed()
+
     suspend fun spo2Samples(deviceId: String, from: Long, to: Long, limit: Int = DEFAULT_LIMIT) =
         dao.spo2Samples(deviceId, from, to, limit)
 
