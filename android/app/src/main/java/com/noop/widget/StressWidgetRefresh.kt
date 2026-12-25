@@ -87,7 +87,7 @@ object StressWidgetRefresh {
     ): String {
         val nowSeconds = nowMs / 1000L
         val window = stressLocalDayWindowContaining(nowSeconds, zone)
-        return repo.hrUnionFingerprint(deviceId, window.fromEpochSecond, nowSeconds) +
+        return repo.stressInputFingerprint(deviceId, window.fromEpochSecond, nowSeconds) +
             "|day=${window.day.toEpochDay()}"
     }
 

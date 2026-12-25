@@ -9,7 +9,7 @@ final class Whoop5RRStoreTests: XCTestCase {
         let empty = try await store.analysisFingerprint()
         XCTAssertTrue(empty.hasPrefix("v5|h0:0|"))
         let plan = try await store.registryWriter.read { db in
-            try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + WhoopStore.analysisFingerprintSQL)
+            try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + WhoopStore.analysisFingerprintSQL())
                 .map { $0["detail"] as String }
         }
         XCTAssertTrue(plan.contains { $0.contains("hrSample") && $0.contains("deviceId>?") })

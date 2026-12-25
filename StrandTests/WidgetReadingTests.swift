@@ -195,6 +195,8 @@ final class WidgetReadingTests: XCTestCase {
         let source = try String(contentsOf: app.appendingPathComponent("StrandiOS/Widgets/WidgetPublish.swift"), encoding: .utf8)
         XCTAssertTrue(source.contains("Repository.resolveToday("))
         XCTAssertFalse(source.contains("restSeries.last?.value"))
+        XCTAssertTrue(source.contains("source: \"my-whoop\", days: 2"))
+        XCTAssertTrue(source.contains("logicalKey == Repository.logicalDayKey(finished)"))
         XCTAssertTrue(source.contains("model.lastHeartSampleAt"))
         XCTAssertTrue(source.contains("snap.hasNewHeartPoint(after: previous)"))
     }

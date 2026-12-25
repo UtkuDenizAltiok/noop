@@ -785,7 +785,10 @@ final class AppModel: ObservableObject {
     private func drainCompletedBackfills() async {
         await intelligence.historyRefresh.drain(scoring: { intelligence.computing }, refresh: {
             live.append(log: "Backfill: refreshing dashboard cache from completed sync")
-            await repo.refresh(days: 120)
+            // Use the same window as launch and the scoring tail. Shrinking a
+            // multi-year cache to 120 days invalidated every history view twice
+            // and left it truncated indefinitely after a duplicate offload.
+            await repo.refresh()
         }, finish: { await finishCompletedBackfill() })
     }
 

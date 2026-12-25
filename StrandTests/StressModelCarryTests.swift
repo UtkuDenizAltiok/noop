@@ -60,6 +60,32 @@ final class StressModelCarryTests: XCTestCase {
         XCTAssertEqual(actual.hrvDelta, -11)
     }
 
+    // Same 4,096 cases as StressModelTest. Feed low-to-high bytes of the score
+    // in millionths and the selected inputs into 64-bit FNV-1a.
+    func testStressEvidenceOracle() {
+        let rates: [Int?] = [nil, -1, 0, 42, 51, 56, 70, 91]
+        let intervals: [Double?] = [nil, .nan, .infinity, -1, 0, 35, 59, 81]
+        let saved: [Double?] = [nil, .nan, -.infinity, -1, 0, 2.25, 3, 5]
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        for n in 0..<4096 {
+            let i = n / 512
+            let history = [day("2026-07-01", rhr: 52, hrv: 64),
+                           day("2026-07-02", rhr: rates[i], hrv: intervals[7-i]),
+                           day("2026-07-03", rhr: rates[n%8], hrv: intervals[(n/8)%8])]
+            let stored: [(day: String, value: Double)] = saved[(n/64)%8].map { [("2026-07-03", $0)] } ?? []
+            let m = StressModel(days: history, stored: stored)
+            let fields: [Int] = [m.map { Int(($0.score * 1_000_000).rounded()) } ?? -1,
+                                 m?.usingStored == true ? 1 : 0, m?.rhrToday ?? -1,
+                                 m?.hrvToday.map { Int($0) } ?? -1, m?.fullTrend.count ?? -1]
+            for field in fields {
+                for shift in stride(from: 0, to: 32, by: 8) {
+                    hash = (hash ^ UInt64((field >> shift) & 255)) &* 1_099_511_628_211
+                }
+            }
+        }
+        XCTAssertEqual(hash, 2532007731697866904)
+    }
+
     func testNoVitalsAnywhereStillCalibrates() {
         // Genuine cold start: no day has RHR/HRV and nothing stored → honestly calibrating (nil).
         let days = (1...5).map { day("2026-07-0\($0)", rhr: nil, hrv: nil) }

@@ -9,8 +9,8 @@ import StrandAnalytics
 /// bounded at 200 000 rows each, which is the work the Stress screen does when you open it. The screen
 /// does that once, on a deliberate act. A widget producer runs on the publish path, which fires when
 /// the app becomes active and after every Health sync, so nothing is read until `Repository`'s cheap
-/// union heart-rate witness — one COUNT and one MAX per source id, over an indexed column, no rows —
-/// says today's heart rate actually moved. A publish that changed nothing costs those queries and
+/// union sensor check — indexed counts and latest times for HR, beat intervals and movement —
+/// says today's data changed. A publish that changed nothing costs those queries and
 /// reuses the previous curve.
 ///
 /// SCORING MODE. Background callers keep the `.dayRelative` default: resolving the personal lens reads
@@ -68,8 +68,10 @@ enum StressDayCurve {
         //
         // An EMPTY string means there is no store yet, which a caller must read as "cannot tell"
         // rather than "unchanged": nil here is the same refusal the summed witness returned.
-        let fingerprint = await repo.hrFingerprintUnion(from: from, to: to)
-        guard !fingerprint.isEmpty else { return nil }
+        let source = repo.deviceId
+        let sequence = repo.refreshSeq
+        let fingerprint = await repo.stressInputFingerprint(from: from, to: to)
+        guard !fingerprint.isEmpty, source == repo.deviceId, sequence == repo.refreshSeq else { return nil }
         // Same day, same heart rate: nothing can have changed the score, so nothing is read. The day is
         // part of the check because a fingerprint that happened to match across midnight would otherwise
         // serve yesterday's curve as today's.
@@ -119,6 +121,7 @@ enum StressDayCurve {
         }
         // Too little signal leaves an EMPTY result, which is a real answer about today rather than a
         // refusal: a reader should drop yesterday's line rather than keep drawing it.
+        guard !Task.isCancelled, source == repo.deviceId, sequence == repo.refreshSeq else { return nil }
         memos[personalBaseline] = Memo(fingerprint: fingerprint, day: day,
                                        personalBaseline: personalBaseline, result: scored)
         return (scored, day)

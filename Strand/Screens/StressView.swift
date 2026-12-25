@@ -39,8 +39,6 @@ func stressActivityMaskedHoursCaption(_ count: Int) -> String? {
 struct StressView: View {
     @EnvironmentObject var repo: Repository
 
-    /// The stored 0–3 stress series ("my-whoop"), oldest→newest. Empty → derive.
-    @State private var storedSeries: [(day: String, value: Double)] = []
     @State private var loaded = false
     /// Trend window for the chart (W/M/3M/6M/1Y/ALL).
     @State private var range: ExploreRange = .month
@@ -113,10 +111,7 @@ struct StressView: View {
     }
 
     private func load() async {
-        guard let series = await StressLoadCancellation.read({
-            await repo.series(key: "stress", source: "my-whoop")
-        }) else { return }
-        storedSeries = series
+        guard !Task.isCancelled else { return }
         loaded = true
         rebuildModelIfNeeded()
         await loadDaytime()
@@ -230,6 +225,7 @@ struct StressView: View {
     /// actually changed since the last build. Equality is an O(n) value compare,
     /// far cheaper than the model rebuild it guards.
     private func rebuildModelIfNeeded() {
+        let storedSeries = repo.storedDailyStress
         let signature = StressInputs(days: repo.days, stored: storedSeries)
         guard signature != modelSignature else { return }
         modelSignature = signature

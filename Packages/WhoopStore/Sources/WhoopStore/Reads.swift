@@ -187,10 +187,42 @@ extension WhoopStore {
         }
     }
 
+    // Independent indexed seeks keep MAX cheap. Counts also change when late
+    // history fills a gap without advancing any stream's final timestamp.
+    static let stressHrCountSQL = "SELECT (SELECT COUNT(*) FROM hrSample WHERE deviceId = :deviceId AND ts BETWEEN :from AND :to) || ':' || "
+    static let stressHrLastSQL = "(SELECT COALESCE(MAX(ts), 0) FROM hrSample WHERE deviceId = :deviceId AND ts BETWEEN :from AND :to) || ':' || "
+    static let stressRrCountSQL = "(SELECT COUNT(*) FROM rrInterval WHERE deviceId = :deviceId AND ts BETWEEN :from AND :to) || ':' || "
+    static let stressRrLastSQL = "(SELECT COALESCE(MAX(ts), 0) FROM rrInterval WHERE deviceId = :deviceId AND ts BETWEEN :from AND :to) || ':' || "
+    static let stressMotionCountSQL = "(SELECT COUNT(*) FROM gravitySample WHERE deviceId = :deviceId AND ts BETWEEN :from AND :to) || ':' || "
+    static let stressMotionLastSQL = "(SELECT COALESCE(MAX(ts), 0) FROM gravitySample WHERE deviceId = :deviceId AND ts BETWEEN :from AND :to)"
+
+    /// Kotlin twin: `WhoopDao.stressSourceFingerprint`.
+    static func stressSourceFingerprint(_ db: Database, deviceId: String, from: Int, to: Int) throws -> String {
+        let sql = stressHrCountSQL + stressHrLastSQL + stressRrCountSQL + stressRrLastSQL
+            + stressMotionCountSQL + stressMotionLastSQL
+        return try String.fetchOne(db, sql: sql,
+                                   arguments: ["deviceId": deviceId, "from": from, "to": to]) ?? ""
+    }
+
+    /// The ids have the same ordering as the live sample union. Never reuse
+    /// the previous curve when a source becomes active or an alias gains data.
+    /// Kotlin twin: `WhoopRepository.stressInputFingerprint`.
+    public func stressInputFingerprint(deviceIds: [String], from: Int, to: Int) async throws -> String {
+        try syncRead { db in
+            try deviceIds.map { id in
+                let witness = try Self.stressSourceFingerprint(db, deviceId: id, from: from, to: to)
+                return id + "=" + witness
+            }.joined(separator: ",")
+        }
+    }
+
     // The primary key is (deviceId, ts). Seek each source's last sample, including retired and
     // unregistered sources. MAX(ts) alone walks all samples. Count each tagged channel once and
     // subtract only suspect=1 so NULL stays usable. A single statement keeps all reads consistent.
-    static let analysisFingerprintSQL = """
+    /// One query. This side exposes the columns to GRDB, Room formats the same
+    /// fields inside its SELECT. Kotlin twin: `WhoopDao.analysisFingerprint`.
+    static func analysisFingerprintSQL() -> String {
+        """
         WITH RECURSIVE hrOwners(owner) AS (
           SELECT MIN(deviceId) FROM hrSample
           UNION ALL
@@ -219,6 +251,7 @@ extension WhoopStore {
         FROM (SELECT (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 5) AS all5,
                      (SELECT COUNT(*) FROM rrInterval WHERE srcChannel = 7) AS all7)
         """
+    }
 
     /// Cross-device change detector for every raw stream that can change a daily score or sleep session.
     ///
@@ -233,7 +266,7 @@ extension WhoopStore {
     /// Older persisted scores remain until explicitly rescored; raw legacy intervals stay on disk.
     public func analysisFingerprint() async throws -> String {
         try syncRead { db in
-            guard let row = try Row.fetchOne(db, sql: Self.analysisFingerprintSQL) else { return "" }
+            guard let row = try Row.fetchOne(db, sql: Self.analysisFingerprintSQL()) else { return "" }
             let hc: Int = row["hc"], hm: Int = row["hm"]
             let keys = ["p", "r", "x", "g", "s", "e", "o", "t", "z"]
             let tails = keys.map { key -> String in
@@ -678,15 +711,14 @@ extension WhoopStore {
         }
     }
 
+    static let recentBatterySQL = "SELECT * FROM battery WHERE deviceId = :deviceId AND ts >= :from AND ts <= :to AND soc BETWEEN 0 AND 100 ORDER BY ts DESC LIMIT :limit"
+
     /// Indexed descending read. Only the bounded tail is reversed by the public accessor.
     /// Kotlin twin: `WhoopDao.recentBatteryLevels`.
     static func fetchRecentBatteryLevels(_ db: Database, deviceId: String, from: Int, to: Int,
                                          limit: Int) throws -> [BatterySample] {
-        try Row.fetchAll(db, sql: """
-            SELECT ts, soc, mv FROM battery
-            WHERE deviceId = ? AND ts >= ? AND ts <= ? AND soc BETWEEN 0 AND 100
-            ORDER BY ts DESC LIMIT ?
-            """, arguments: [deviceId, from, to, limit])
+        try Row.fetchAll(db, sql: recentBatterySQL,
+                         arguments: ["deviceId": deviceId, "from": from, "to": to, "limit": limit])
             .map { BatterySample(ts: $0["ts"], soc: $0["soc"], mv: $0["mv"]) }
     }
 

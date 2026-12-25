@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
  * and putting three reads of that size on a repeating cadence is precisely the pattern this codebase
  * has had to unpick before (the analyze-pass storm, and the 21-night re-score behind it).
  *
- * So nothing is read until [WhoopRepository.hrUnionFingerprint] says today's heart rate actually
+ * So nothing is read until [WhoopRepository.stressInputFingerprint] says today's stress inputs actually
  * moved. That fingerprint is a COUNT and a MAX per source over indexed columns: no rows, no decode.
  * On an idle tick, which is almost every tick, this costs only those aggregates and returns the previous
  * curve. Stress is scored hourly, so even a busy day recomputes about as often as it has new hours.
@@ -162,7 +162,7 @@ internal object StressWidgetProducer {
             val day = window.day.toEpochDay()
             val from = window.fromEpochSecond
 
-            val fingerprint = repo.hrUnionFingerprint(deviceId, from, nowSeconds)
+            val fingerprint = repo.stressInputFingerprint(deviceId, from, nowSeconds)
             // Fingerprint the same source union that hrSamplesUnion reads: a backfill under an archived
             // strap or canonical import must invalidate the curve even when the active strap is idle.
             // The source ids are part of the witness, so switching active sources cannot replay a

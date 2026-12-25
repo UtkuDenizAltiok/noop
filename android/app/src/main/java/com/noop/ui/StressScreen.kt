@@ -141,19 +141,19 @@ fun StressScreen(vm: AppViewModel, onBreathe: () -> Unit = {}) {
         // `loadDaytimeCore` is the expensive read on this screen, three windowed row fetches plus the
         // two HRV engines, and repeating it was free when it happened once on open. On a timer it is
         // not: with the strap disconnected, or simply quiet, nothing about today's heart rate has moved
-        // and re-reading produces a result identical to the one already on screen. One indexed count
-        // and max per source id answers that for the price of neither.
-        var lastHrFingerprint: String? = null
+        // and re-reading produces a result identical to the one already on screen. Indexed counts and latest times cover
+        // all three streams, including late motion and beat rows.
+        var lastInputFingerprint: String? = null
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (true) {
                 val nowSeconds = System.currentTimeMillis() / 1000L
                 val window = stressLocalDayWindowContaining(nowSeconds, ZoneId.systemDefault())
                 val fingerprint = StressLoadCancellation.read {
-                    vm.repo.hrUnionFingerprint(source, window.fromEpochSecond, nowSeconds)
+                    vm.repo.stressInputFingerprint(source, window.fromEpochSecond, nowSeconds)
                 }
                 // A failed fingerprint reads as "cannot tell", which loads rather than skips: being
                 // wrong about this costs one pass, being wrong the other way freezes the screen.
-                if (fingerprint == null || fingerprint != lastHrFingerprint) {
+                if (fingerprint == null || fingerprint != lastInputFingerprint) {
                     // TWO phases, so the chart is not held behind work it does not use (#2181). The
                     // scoring pass publishes first and the line can draw; the two optional HRV lenses,
                     // which live in their own card and include a Lomb-Scargle periodogram over the whole
@@ -162,7 +162,7 @@ fun StressScreen(vm: AppViewModel, onBreathe: () -> Unit = {}) {
                     // of a slow one.
                     val personal = NoopPrefs.stressPersonalBaseline(context)
                     val core = StressLoadCancellation.read { loadDaytimeCore(vm, source, personal) }
-                    if (core != null) lastHrFingerprint = fingerprint
+                    if (core != null) lastInputFingerprint = fingerprint
                     daytime = core?.daytime ?: DaytimeStress.Result.EMPTY
                     daytimeUsesPersonalBaseline = core?.usesPersonalBaseline == true
                     val beats = core?.rr.orEmpty()
@@ -267,7 +267,7 @@ private suspend fun loadDaytimeCore(
     //
     // It is not free, which is why it was opt-in: a second bucketing pass and one RMSSD per extra
     // window, on a screen already doing three windowed reads. Since #2144 that cost only lands when
-    // today's heart rate has actually moved, which is what makes it affordable here.
+    // the day's sensor inputs have changed, which is what makes it affordable here.
     val daytime = DaytimeStress.analyze(hr, rr, gravity, tzOffsetSeconds, mode, includeTimeline = true)
     // ADDITIVE advanced readouts from the SAME `rr`. Each engine self-gates and returns null when
     // its requirement is not met, in which case its row is simply hidden in the UI.

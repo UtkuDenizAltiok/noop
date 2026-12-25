@@ -258,6 +258,8 @@ final class Repository: ObservableObject {
     func adoptActiveDeviceId(_ id: String) -> Bool {
         let trimmed = id.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, trimmed != deviceId else { return false }
+        // A refresh that started on the previous source must never publish over this one.
+        refreshGen &+= 1
         deviceId = trimmed
         return true
     }
@@ -874,6 +876,12 @@ final class Repository: ObservableObject {
     /// newer one. Each call captures the token at entry and only publishes if it is still the latest. Not
     /// @Published (pure ordering, never drives the UI); race-free since Repository is @MainActor.
     private var refreshGen = 0
+    private var dashboardOwner: String?
+    private var dashboardRows: [MetricPoint] = []
+    var dashboardReadings: [MetricPoint] { dashboardOwner == deviceId ? dashboardRows : [] }
+    var storedDailyStress: [(day: String, value: Double)] {
+        dashboardReadings.filter { $0.key == "stress" }.map { ($0.day, $0.value) }
+    }
 
     /// #849: the `refreshSeq` value at which Today last ran its heavy history-wide reload (the ~40 reads +
     /// per-day raw-HR pass). Lives HERE, on the long-lived Repository, not in TodayView's `@State`, so it
@@ -944,6 +952,7 @@ final class Repository: ObservableObject {
         guard let store = await ensureStore() else { return }
         refreshGen &+= 1
         let myGen = refreshGen
+        let owner = deviceId
         let now = Date()
         let fromDay = Self.dayString(now.addingTimeInterval(-Double(nDays) * 86_400))
         let toDay = Self.dayString(now.addingTimeInterval(86_400))
@@ -1009,11 +1018,21 @@ final class Repository: ObservableObject {
         // this now-stale result so it can't clobber the newer caches or re-fire loadAll out of order.
         guard myGen == refreshGen else { return }
 
+        // A series import or late weekly calculation can leave every DailyMetric unchanged.
+        // Keep the source and card rows in the same generation as the daily summary.
+        let cards = try? await store.dashboardReadings(
+            active: owner, firstDay: merged.days.first?.day ?? "9999-12-31",
+            lastDay: merged.days.last?.day ?? "0000-01-01", through: Self.localDayKey(now))
+        guard myGen == refreshGen, owner == deviceId else { return }
+        let nextCards = cards ?? dashboardReadings
+
         // DIFF before publishing (FIX 3): if this refresh produced byte-identical caches AND we've already
         // loaded once, skip the re-publish and the `refreshSeq` bump entirely , assigning an equal value to
         // an @Published prop still fires objectWillChange, so the skip must cover the assignments too. This
         // is what stops the analyze-tail's burst of refresh() calls each re-firing TodayView.loadAll().
         let unchanged = loaded
+            && dashboardOwner == owner
+            && dashboardRows == nextCards
             && merged.days == days
             && merged.chargeBaselines == chargeBaselines
             && merged.sleeps == sleeps
@@ -1024,6 +1043,8 @@ final class Repository: ObservableObject {
 
         // One consistent publish per refresh: assign every cache, flip `loaded`, then bump `refreshSeq` so
         // the intraday-updating views reload exactly once for this real change.
+        dashboardOwner = owner
+        dashboardRows = nextCards
         self.importedSleep = merged.importedSleep
         self.days = merged.days
         self.chargeBaselines = merged.chargeBaselines
@@ -1231,6 +1252,13 @@ final class Repository: ObservableObject {
             parts.append("\(id):\(fp.count):\(fp.maxTs)")
         }
         return parts.joined(separator: "|")
+    }
+
+    /// A failed witness is unusable, never a remembered empty day.
+    func stressInputFingerprint(from: Int, to: Int) async -> String {
+        guard let store = await ensureStore() else { return "" }
+        return (try? await store.stressInputFingerprint(deviceIds: rawPhysiologyReadIds(store: store),
+                                                        from: from, to: to)) ?? ""
     }
 
     func hrSamples(from: Int, to: Int, limit: Int = 8000) async -> [HRSample] {

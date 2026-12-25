@@ -43,7 +43,9 @@ extension WidgetSnapshot {
                                           localKey: Repository.localDayKey(now))
         var restScore: Double?
         if let day {
-            let restSeries = await model.repo.exploreSeries(key: "sleep_performance", source: "my-whoop")
+            // resolveToday only returns the local or logical day. Two days also
+            // cover the long DST day before rollover without a 4,000-day read.
+            let restSeries = await model.repo.exploreSeries(key: "sleep_performance", source: "my-whoop", days: 2)
             restScore = restSeries.last { $0.day == day.day }?.value
         }
         // #313: honour the user's Effort scale at publish time. The widget extension cannot read the
@@ -79,13 +81,16 @@ extension WidgetSnapshot {
         // already went to the trouble of removing one such decode from the live path.
         let storedStress: WidgetSnapshot? = stress == nil ? load() : nil
         // A separate refresh can finish while the database reads suspend. Its results win.
-        guard sequence == model.repo.refreshSeq, device == model.deviceRegistry?.activeDeviceId else { return }
+        let finished = Date()
+        guard sequence == model.repo.refreshSeq, device == model.deviceRegistry?.activeDeviceId,
+              logicalKey == Repository.logicalDayKey(finished),
+              Repository.localDayKey(now) == Repository.localDayKey(finished) else { return }
         var snap = WidgetSnapshot(
             recovery: day?.recovery.map { Int($0.rounded()) },
             bpm: model.bpm ?? model.live.heartRate,
             batteryPct: activeBatteryPct(from: model),
             bonded: model.live.bonded,
-            updated: Date(),
+            updated: finished,
             // Stored 0–100 axis for ring fill; display string carries the #313 scale.
             effort: strain.map { Int($0.rounded()) },
             rest: restScore.map { Int($0.rounded()) },

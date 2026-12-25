@@ -892,6 +892,12 @@ class WhoopRepository(
     fun importedDailyUnionFlow(activeStrapId: String, from: String, to: String): Flow<List<DailyMetric>> =
         unionDaysFlow(importedSourceIds(activeStrapId).map { dao.dailyMetricsRangeFlow(it, from, to) })
 
+    /** Same source order as the HR, beat and motion rows used to draw the curve. */
+    internal suspend fun stressInputFingerprint(active: String, from: Long, to: Long): String =
+        rawWhoopSourceIds(active).map { id ->
+            "$id=" + dao.stressSourceFingerprint(id, from, to)
+        }.joinToString(",")
+
     internal fun dashboardReadingsFlow(active: String, firstDay: String, lastDay: String): Flow<List<MetricSeriesRow>> {
         return dao.dashboardReadingsFlow(active, firstDay, lastDay, java.time.LocalDate.now().toString())
     }

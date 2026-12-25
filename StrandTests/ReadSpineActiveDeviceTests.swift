@@ -25,6 +25,34 @@ final class ReadSpineActiveDeviceTests: XCTestCase {
     /// equals the WRITE (Collector) id, and a latest-data lookup finds the LIVE data written under the NEW id.
     /// The lookup now unions, so the most-recent day across BOTH ids wins (the fresh today, not the stale day).
     @MainActor
+    func testSeriesOnlyUpdateAndIdenticalReplacementRefreshExactlyOnce() async throws {
+        let store = try await WhoopStore.inMemory()
+        for id in [canonicalId, newId] { try await store.upsertDevice(id: id, mac: nil, name: nil) }
+        let today = Repository.localDayKey(Date())
+        _ = try await store.upsertDailyMetrics([dailyMetric(day: today, recovery: 60)], deviceId: canonicalId)
+        let repo = Repository(deviceId: canonicalId)
+        repo.setStoreForTesting(store)
+        await repo.refresh()
+        let start = repo.refreshSeq
+        let rows = [MetricPoint(day: today, key: "stress", value: 0),
+                    MetricPoint(day: today, key: "vitality", value: 71)]
+        _ = try await store.upsertMetricSeries(rows, deviceId: canonicalId)
+        await repo.refresh()
+        XCTAssertEqual(repo.dashboardReadings, rows)
+        XCTAssertEqual(repo.storedDailyStress.first?.value, 0)
+        XCTAssertEqual(repo.refreshSeq, start + 1, "an import can update a card without changing the daily row")
+        await repo.refresh()
+        XCTAssertEqual(repo.refreshSeq, start + 1, "a duplicate sync does no more work")
+        XCTAssertTrue(repo.adoptActiveDeviceId(newId))
+        XCTAssertTrue(repo.dashboardReadings.isEmpty)
+        await repo.refresh()
+        XCTAssertEqual(repo.dashboardReadings, rows)
+        XCTAssertEqual(repo.refreshSeq, start + 2, "same-looking daily rows can belong to a different source")
+        await repo.refresh()
+        XCTAssertEqual(repo.refreshSeq, start + 2)
+    }
+
+    @MainActor
     func testReadFollowsActiveIdAfterReAdd() async throws {
         let store = try await WhoopStore.inMemory()
         try await store.upsertDevice(id: canonicalId, mac: nil, name: "WHOOP")

@@ -90,26 +90,21 @@ extension WhoopStore {
         }
     }
 
+    // Individual literals let the parity check compare every clause with Room.
+    static let dashboardSourcesSQL = "WITH sources(source) AS (SELECT :active UNION SELECT 'my-whoop' UNION SELECT :active || '-noop' UNION SELECT 'my-whoop-noop'), "
+    static let dashboardMetricsSQL = "metrics(metric) AS (VALUES ('fitness_age'), ('vo2max_est'), ('vitality')) "
+    static let dashboardJoinSQL = "SELECT m.* FROM sources s CROSS JOIN metrics k CROSS JOIN metricSeries m WHERE m.deviceId = s.source AND m.key = k.metric "
+    static let dashboardLatestSQL = "AND m.day = (SELECT MAX(d.day) FROM metricSeries d WHERE d.deviceId = s.source AND d.key = k.metric AND d.day <= :through) "
+    static let dashboardStressSQL = "UNION ALL SELECT * FROM metricSeries WHERE deviceId IN (:active, 'my-whoop') AND key = 'stress' AND day BETWEEN :firstDay AND :lastDay AND day <= :through"
+
     /// A single consistent snapshot before resolving source priority.
     /// Kotlin twin: `WhoopDao.dashboardReadingsFlow`.
     static func fetchDashboardRows(_ db: Database, active: String, firstDay: String,
                                    lastDay: String, through: String) throws -> [Row] {
-        try Row.fetchAll(db, sql: """
-            WITH sources(source) AS (
-                SELECT :active UNION SELECT 'my-whoop'
-                UNION SELECT :active || '-noop' UNION SELECT 'my-whoop-noop'
-            ), metrics(metric) AS (
-                VALUES ('fitness_age'), ('vo2max_est'), ('vitality')
-            )
-            SELECT m.* FROM sources s CROSS JOIN metrics k CROSS JOIN metricSeries m
-            WHERE m.deviceId = s.source AND m.key = k.metric AND m.day = (
-                SELECT MAX(d.day) FROM metricSeries d
-                WHERE d.deviceId = s.source AND d.key = k.metric AND d.day <= :through
-            )
-            UNION ALL
-            SELECT * FROM metricSeries WHERE deviceId IN (:active, 'my-whoop')
-                AND key = 'stress' AND day BETWEEN :firstDay AND :lastDay AND day <= :through
-            """, arguments: ["active": active, "firstDay": firstDay, "lastDay": lastDay, "through": through])
+        let sql = dashboardSourcesSQL + dashboardMetricsSQL + dashboardJoinSQL
+            + dashboardLatestSQL + dashboardStressSQL
+        return try Row.fetchAll(db, sql: sql,
+                                arguments: ["active": active, "firstDay": firstDay, "lastDay": lastDay, "through": through])
     }
 
     public func metricKeys(deviceId: String) async throws -> [String] {

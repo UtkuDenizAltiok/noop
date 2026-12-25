@@ -1,6 +1,10 @@
 package com.noop.ui
 
-import com.noop.data.DASHBOARD_READINGS_SQL
+import com.noop.data.DASHBOARD_SOURCES_SQL
+import com.noop.data.DASHBOARD_METRICS_SQL
+import com.noop.data.DASHBOARD_JOIN_SQL
+import com.noop.data.DASHBOARD_LATEST_SQL
+import com.noop.data.DASHBOARD_STRESS_SQL
 import com.noop.data.DailyMetric
 import com.noop.data.MetricSeriesRow
 import java.sql.DriverManager
@@ -15,6 +19,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+private const val DASHBOARD_READINGS_SQL = DASHBOARD_SOURCES_SQL + DASHBOARD_METRICS_SQL +
+    DASHBOARD_JOIN_SQL + DASHBOARD_LATEST_SQL + DASHBOARD_STRESS_SQL
 
 class DashboardReadingsTest {
     private val date = "2026-07-02"

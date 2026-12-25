@@ -11,28 +11,23 @@ import kotlinx.coroutines.flow.Flow
 
 // Query in reverse index order so a dense 14-day window cannot evict the newest charge.
 // The repository reverses this bounded tail for the chronological discharge estimator.
-internal const val RECENT_BATTERY_SQL =
-    "SELECT * FROM battery WHERE deviceId = :deviceId AND ts >= :from AND ts <= :to " +
-        "AND soc BETWEEN 0 AND 100 ORDER BY ts DESC LIMIT :limit"
+internal const val RECENT_BATTERY_SQL = "SELECT * FROM battery WHERE deviceId = :deviceId AND ts >= :from AND ts <= :to AND soc BETWEEN 0 AND 100 ORDER BY ts DESC LIMIT :limit"
 
-// One subscription per visible dashboard. Bound Stress to the same day window as the
-// chart. Seek only the last row of each weekly series, even with years of imported data.
-internal const val DASHBOARD_READINGS_SQL = """
-    WITH sources(source) AS (
-        SELECT :active UNION SELECT 'my-whoop'
-        UNION SELECT :active || '-noop' UNION SELECT 'my-whoop-noop'
-    ), metrics(metric) AS (
-        VALUES ('fitness_age'), ('vo2max_est'), ('vitality')
-    )
-    SELECT m.* FROM sources s CROSS JOIN metrics k CROSS JOIN metricSeries m
-    WHERE m.deviceId = s.source AND m.key = k.metric AND m.day = (
-        SELECT MAX(d.day) FROM metricSeries d
-        WHERE d.deviceId = s.source AND d.key = k.metric AND d.day <= :through
-    )
-    UNION ALL
-    SELECT * FROM metricSeries WHERE deviceId IN (:active, 'my-whoop')
-        AND key = 'stress' AND day BETWEEN :firstDay AND :lastDay AND day <= :through
-"""
+// One subscription per visible dashboard. Each clause is mirrored in MetricSeriesStore.
+internal const val DASHBOARD_SOURCES_SQL = "WITH sources(source) AS (SELECT :active UNION SELECT 'my-whoop' UNION SELECT :active || '-noop' UNION SELECT 'my-whoop-noop'), "
+internal const val DASHBOARD_METRICS_SQL = "metrics(metric) AS (VALUES ('fitness_age'), ('vo2max_est'), ('vitality')) "
+internal const val DASHBOARD_JOIN_SQL = "SELECT m.* FROM sources s CROSS JOIN metrics k CROSS JOIN metricSeries m WHERE m.deviceId = s.source AND m.key = k.metric "
+internal const val DASHBOARD_LATEST_SQL = "AND m.day = (SELECT MAX(d.day) FROM metricSeries d WHERE d.deviceId = s.source AND d.key = k.metric AND d.day <= :through) "
+internal const val DASHBOARD_STRESS_SQL = "UNION ALL SELECT * FROM metricSeries WHERE deviceId IN (:active, 'my-whoop') AND key = 'stress' AND day BETWEEN :firstDay AND :lastDay AND day <= :through"
+
+// Stress depends on three independently arriving streams. Every clause is
+// checked against the exact Swift literal. COUNT also sees holes filled behind the newest row.
+internal const val STRESS_HR_COUNT_SQL = "SELECT (SELECT COUNT(*) FROM hrSample WHERE deviceId = :deviceId AND ts BETWEEN :from AND :to) || ':' || "
+internal const val STRESS_HR_LAST_SQL = "(SELECT COALESCE(MAX(ts), 0) FROM hrSample WHERE deviceId = :deviceId AND ts BETWEEN :from AND :to) || ':' || "
+internal const val STRESS_RR_COUNT_SQL = "(SELECT COUNT(*) FROM rrInterval WHERE deviceId = :deviceId AND ts BETWEEN :from AND :to) || ':' || "
+internal const val STRESS_RR_LAST_SQL = "(SELECT COALESCE(MAX(ts), 0) FROM rrInterval WHERE deviceId = :deviceId AND ts BETWEEN :from AND :to) || ':' || "
+internal const val STRESS_MOTION_COUNT_SQL = "(SELECT COUNT(*) FROM gravitySample WHERE deviceId = :deviceId AND ts BETWEEN :from AND :to) || ':' || "
+internal const val STRESS_MOTION_LAST_SQL = "(SELECT COALESCE(MAX(ts), 0) FROM gravitySample WHERE deviceId = :deviceId AND ts BETWEEN :from AND :to)"
 
 // The primary key is (deviceId, ts). Seek each source's last sample, including retired and
 // unregistered sources. MAX(ts) alone walks all samples. Count each tagged channel once and
@@ -841,6 +836,10 @@ interface WhoopDao : DeviceRegistryDao {
     )
     suspend fun batterySamples(deviceId: String, from: Long, to: Long, limit: Int): List<BatterySample>
 
+    @Query(STRESS_HR_COUNT_SQL + STRESS_HR_LAST_SQL + STRESS_RR_COUNT_SQL + STRESS_RR_LAST_SQL +
+        STRESS_MOTION_COUNT_SQL + STRESS_MOTION_LAST_SQL)
+    suspend fun stressSourceFingerprint(deviceId: String, from: Long, to: Long): String
+
     @Query(RECENT_BATTERY_SQL)
     suspend fun recentBatteryLevels(deviceId: String, from: Long, to: Long, limit: Int): List<BatterySample>
 
@@ -1140,7 +1139,8 @@ interface WhoopDao : DeviceRegistryDao {
     @Query("SELECT * FROM metricSeries WHERE deviceId = :deviceId AND key = :key ORDER BY day DESC LIMIT 1")
     suspend fun latestMetricSeriesRow(deviceId: String, key: String): MetricSeriesRow?
 
-    @Query(DASHBOARD_READINGS_SQL)
+    @Query(DASHBOARD_SOURCES_SQL + DASHBOARD_METRICS_SQL + DASHBOARD_JOIN_SQL +
+        DASHBOARD_LATEST_SQL + DASHBOARD_STRESS_SQL)
     fun dashboardReadingsFlow(
         active: String, firstDay: String, lastDay: String, through: String,
     ): Flow<List<MetricSeriesRow>>

@@ -568,7 +568,7 @@ public final class LiveState: ObservableObject {
     var completedHistory: AnyPublisher<TimeInterval, Never> { completion.eraseToAnyPublisher() }
 
     /// The launch refresh reads the existing store. Restoring a label must not start
-    /// another 120-day refresh, scoring request or write-back.
+    /// another dashboard refresh, scoring request or write-back.
     func restoreLastSync(_ stamp: TimeInterval) {
         guard lastSyncedAt == nil else { return }
         lastSyncedAt = stamp
